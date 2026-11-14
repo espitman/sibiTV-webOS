@@ -355,25 +355,39 @@ function errorView(){const w=state.workflow,t=route.view==='folder-error'?curren
 function loginView(){return screen(`<div class="login-content"><div class="brandrow"><div class="brand">Sibi<span class="gold">TV</span></div></div><div class="center"><div class="bigicon">${ic('key-round')}</div><h1>Welcome back</h1><p>Enter the shared 4-digit PIN shown in the phone app’s Connection security settings.</p></div><form id="login-form">${field('Access PIN','login-password','','password','data-pin="true" required inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" autocomplete="current-password"')}<div class="topmargin"><button type="submit" class="btn">Connect ${ic('arrow-right')}</button></div></form></div>`,'')}
 function missing(){return screen(`${topbar('Library')} ${emptyBlock('Title unavailable','This item may have been removed from the library.')}${button('Back to library','library-home','arrow-left')}`)}
 let previewObserver;
+const revealedTmdbResults=new WeakSet();
 function animateDetails(content,animateBackdrop=true){
  previewObserver?.disconnect();
- const preview=content?.querySelector('.tmdb-preview-content,.library-detail-content,#library-grid,.season-content');
+ const preview=content?.querySelector('.tmdb-preview-content,.library-detail-content,#library-grid,.season-content,.tmdb-table');
  if(!preview||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
- const isLibraryGrid=preview.matches('#library-grid,.season-content')||route.section==='cast';
+ const isTmdbResults=preview.matches('.tmdb-table');
+ const isLibraryGrid=isTmdbResults||preview.matches('#library-grid,.season-content')||route.section==='cast';
+ const initialScrollTop=content.scrollTop;
  const reveal=(element,delay=0)=>element.animate(
-  [{opacity:0,transform:'translateY(20px)'},{opacity:1,transform:'translateY(0)'}],
-  {duration:isLibraryGrid?650:940,delay,easing:'cubic-bezier(.2,.75,.25,1)',fill:'backwards'}
+  [{opacity:0,transform:isTmdbResults?(content.scrollTop>initialScrollTop?'translateY(18px)':'translateY(-14px)'):'translateY(20px)'},{opacity:1,transform:'translateY(0)'}],
+  {duration:isTmdbResults?360:isLibraryGrid?650:940,delay,easing:'cubic-bezier(.2,.75,.25,1)',fill:'backwards'}
  );
  previewObserver=new IntersectionObserver(entries=>{
   let delay=0;
   for(const entry of entries){
-   if(!entry.isIntersecting||(isLibraryGrid&&entry.intersectionRatio<.12))continue;
+   if(!entry.isIntersecting||(isLibraryGrid&&!isTmdbResults&&entry.intersectionRatio<.12))continue;
    previewObserver.unobserve(entry.target);
+   if(isTmdbResults)revealedTmdbResults.add(tmdbRows.get(entry.target));
    reveal(entry.target,delay);
    entry.target.classList.remove('library-card-pending');
-   delay=Math.min(delay+100,400);
+   delay=Math.min(delay+(isTmdbResults?40:100),400);
   }
- },{root:content,rootMargin:isLibraryGrid?'0px':'160px 0px',threshold:isLibraryGrid ? .12 : 0});
+ },{root:content,rootMargin:isLibraryGrid?'0px':'160px 0px',threshold:isLibraryGrid&&!isTmdbResults ? .12 : 0});
+ const tmdbRows=new Map();
+ if(isTmdbResults){
+  preview.querySelectorAll('.tmdb-row').forEach((row,index)=>{
+   const result=tmdbSearch.results[index];
+   if(revealedTmdbResults.has(result))return;
+   tmdbRows.set(row,result);
+   row.classList.add('library-card-pending');
+   previewObserver.observe(row);
+  });
+ }
  preview.querySelectorAll(':scope > .episode, :scope > .file, :scope > .media-card, :scope > p, :scope > h3, dl > div, .tmdb-people article, .detail-tab-panel > p, .detail-tab-panel > dl > div, .detail-tab-panel > .season, .detail-tab-panel > .file, .detail-tab-panel .castrow, .detail-tab-panel > .kv, .detail-tab-panel > .section, .detail-tab-panel > .panel, .detail-tab-panel > .topmargin, .detail-gallery-photo').forEach(element=>{
   if(isLibraryGrid)element.classList.add('library-card-pending');
   previewObserver.observe(element);
