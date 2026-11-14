@@ -364,8 +364,8 @@ function animateDetails(content,animateBackdrop=true){
  const isLibraryGrid=isTmdbResults||preview.matches('#library-grid,.season-content')||route.section==='cast';
  const initialScrollTop=content.scrollTop;
  const reveal=(element,delay=0)=>element.animate(
-  [{opacity:0,transform:isTmdbResults?(content.scrollTop>initialScrollTop?'translateY(18px)':'translateY(-14px)'):'translateY(20px)'},{opacity:1,transform:'translateY(0)'}],
-  {duration:isTmdbResults?360:isLibraryGrid?650:940,delay,easing:'cubic-bezier(.2,.75,.25,1)',fill:'backwards'}
+  [{opacity:0,transform:isTmdbResults?(content.scrollTop>initialScrollTop?'translateY(32px)':'translateY(-14px)'):'translateY(20px)'},{opacity:1,transform:'translateY(0)'}],
+  {duration:isTmdbResults?460:isLibraryGrid?650:940,delay,easing:'cubic-bezier(.2,.75,.25,1)',fill:'backwards'}
  );
  previewObserver=new IntersectionObserver(entries=>{
   let delay=0;
