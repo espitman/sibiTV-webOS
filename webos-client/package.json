@@ -1,0 +1,15 @@
+{
+  "name": "sibitv-webos",
+  "version": "0.2.15",
+  "private": true,
+  "description": "SibiTV TV client using the shared Watch interface",
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "test": "node tests/runtime.cjs && node tests/discovery.cjs && node tests/player-remote.cjs && node tests/overlays.cjs",
+    "preview": "node scripts/preview.cjs",
+    "package": "npm run build && ares-package dist service -o releases"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

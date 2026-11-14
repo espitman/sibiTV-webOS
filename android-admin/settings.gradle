@@ -1,0 +1,10 @@
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        maven { url 'https://maven.aliyun.com/repository/central'; content { includeGroup 'io.ktor'; includeGroup 'org.jetbrains.kotlinx'; includeGroup 'org.slf4j'; includeGroup 'com.typesafe' } }
+        google(); mavenCentral()
+    }
+}
+rootProject.name = 'SibiTVAdmin'
+include ':app'
