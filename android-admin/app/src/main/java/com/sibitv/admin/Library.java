@@ -6,9 +6,13 @@ import android.database.sqlite.*;
 import android.net.Uri;
 import android.provider.OpenableColumns;
 import org.json.*;
-import java.util.UUID;
+import java.util.*;
 
 final class Library extends SQLiteOpenHelper {
+    private static final kotlinx.coroutines.flow.MutableStateFlow<Long> revision =
+            kotlinx.coroutines.flow.StateFlowKt.MutableStateFlow(0L);
+    static kotlinx.coroutines.flow.StateFlow<Long> revision() { return revision; }
+    private static synchronized void changed() { revision.setValue(revision.getValue() + 1); }
     private final Context context;
     Library(Context context) { super(context, "library.db", null, 2); this.context = context.getApplicationContext(); setWriteAheadLoggingEnabled(true); }
     @Override public void onCreate(SQLiteDatabase db) {
@@ -53,6 +57,7 @@ final class Library extends SQLiteOpenHelper {
         v.put("mime", mime == null ? "application/octet-stream" : mime); v.put("size", size);
         v.put("title", filename.replaceFirst("\\.[^.]+$", "").replace('_', ' ')); v.put("added", System.currentTimeMillis());
         getWritableDatabase().insertOrThrow("media", null, v);
+        changed();
         return id;
     }
     synchronized JSONArray list() throws JSONException {
@@ -110,9 +115,9 @@ final class Library extends SQLiteOpenHelper {
         }
         if (o.has("watched")) v.put("watched", o.getBoolean("watched") ? 1 : 0);
         if (!playbackOnly && o.has("matched")) v.put("matched", o.getBoolean("matched") ? 1 : 0);
-        if (v.size() > 0) getWritableDatabase().update("media", v, "id=?", new String[]{id});
+        if (v.size() > 0 && getWritableDatabase().update("media", v, "id=?", new String[]{id}) > 0) changed();
     }
-    synchronized void remove(String id) { getWritableDatabase().delete("media", "id=?", new String[]{id}); }
+    synchronized void remove(String id) { if (getWritableDatabase().delete("media", "id=?", new String[]{id}) > 0) changed(); }
     synchronized String saveTitle(int tmdb, String type, JSONObject metadata, Uri folder) throws JSONException {
         String id = type.toLowerCase(java.util.Locale.ROOT) + "-" + tmdb;
         ContentValues v = new ContentValues(); v.put("id", id); v.put("tmdb", tmdb); v.put("type", type);
@@ -127,8 +132,23 @@ final class Library extends SQLiteOpenHelper {
         }
         v.put("metadata", publicMetadata.toString()); v.put("folder", folder==null?"":folder.toString());
         getWritableDatabase().insertWithOnConflict("titles", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+        changed();
         return id;
     }
+    synchronized void saveSeriesCredits(String id, JSONObject credits) throws JSONException {
+        JSONObject current = title(id, true);
+        if (current == null || current.optBoolean("seriesCreditsComplete")) return;
+        current.put("cast", credits.getJSONArray("cast"));
+        current.put("crew", credits.getJSONArray("crew"));
+        current.put("seriesCreditsComplete", true);
+        current.remove("files");
+        current.remove("folderUri");
+        current.remove("libraryPosition");
+        ContentValues values = new ContentValues();
+        values.put("metadata", current.toString());
+        if (getWritableDatabase().update("titles", values, "id=?", new String[]{id}) > 0) changed();
+    }
+
     synchronized void saveEpisodeCatalog(String id, JSONObject catalog) throws JSONException {
         JSONObject current = title(id, true);
         if (current == null || current.optBoolean("episodeCatalogComplete")) return;
@@ -141,9 +161,66 @@ final class Library extends SQLiteOpenHelper {
         ContentValues v = new ContentValues(); v.put("parent", parent); v.put("season", season); v.put("episode", episode);
         v.put("matched", matched ? 1 : 0); v.put("type", type); v.put("series", title);
         getWritableDatabase().update("media", v, "id=?", new String[]{fileId});
+        changed();
     }
+    synchronized void setTitleWatched(String id, boolean watched) throws JSONException {
+        JSONObject title = title(id, false);
+        if (title == null) throw new IllegalArgumentException("Title not found");
+        JSONArray files = title.getJSONArray("files");
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues values = new ContentValues();
+        values.put("watched", watched ? 1 : 0);
+        if (!watched) values.put("position", 0);
+        db.beginTransaction();
+        try {
+            for (int i = 0; i < files.length(); i++) {
+                JSONObject file = files.getJSONObject(i);
+                String filename = file.optString("filename").toLowerCase(Locale.ROOT);
+                if (!file.optString("mime").startsWith("video/") &&
+                    !filename.matches(".*\\.(mkv|mp4|m4v|avi|mov|ts|m2ts|webm)$")) continue;
+                if ("SERIES".equals(title.getString("type")) && !file.optBoolean("matched")) continue;
+                db.update("media", values, "id=?", new String[]{file.getString("id")});
+            }
+            if (watched) title.put("manuallyWatched", true);
+            else title.remove("manuallyWatched");
+            title.remove("files");
+            title.remove("libraryPosition");
+            ContentValues metadata = new ContentValues();
+            metadata.put("metadata", title.toString());
+            db.update("titles", metadata, "id=?", new String[]{id});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        changed();
+    }
+
+    private SharedPreferences titleOrder() {
+        return context.getSharedPreferences("title-order", Context.MODE_PRIVATE);
+    }
+
+    synchronized void saveTitleOrder(String type, JSONArray ids) throws JSONException {
+        if (!"MOVIE".equals(type) && !"SERIES".equals(type)) throw new IllegalArgumentException("Invalid type");
+        Set<String> available = new HashSet<>();
+        try (Cursor cursor = getReadableDatabase().query("titles", new String[]{"id"}, "type=?", new String[]{type}, null, null, null)) {
+            while (cursor.moveToNext()) available.add(cursor.getString(0));
+        }
+        if (ids.length() == 0 || ids.length() > available.size()) throw new IllegalArgumentException("Invalid order");
+        for (int i = 0; i < ids.length(); i++) {
+            if (!available.remove(ids.getString(i))) throw new IllegalArgumentException("Invalid title in order");
+        }
+        if (!titleOrder().edit().putString(type, ids.toString()).commit()) throw new IllegalStateException("Could not save order");
+        changed();
+    }
+
     synchronized JSONArray titles() throws JSONException {
         JSONArray allFiles = list(), result = new JSONArray();
+        Map<String,Integer> positions = new HashMap<>();
+        for (String type : Arrays.asList("MOVIE", "SERIES")) {
+            JSONArray ids = new JSONArray(titleOrder().getString(type, "[]"));
+            for (int i = 0; i < ids.length(); i++) positions.put(ids.getString(i), i);
+        }
+        List<JSONObject> rows = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery("SELECT * FROM titles ORDER BY rowid DESC", null)) {
             while (c.moveToNext()) {
                 JSONObject metadata = new JSONObject(c.getString(c.getColumnIndexOrThrow("metadata")));
@@ -155,9 +232,14 @@ final class Library extends SQLiteOpenHelper {
                 metadata.put("files", files);
                 metadata.put("hasFolder", !c.getString(c.getColumnIndexOrThrow("folder")).isEmpty());
                 if(!metadata.has("addedAt")) metadata.put("addedAt", files.length()==0?0:files.getJSONObject(0).optLong("added"));
-                result.put(metadata);
+                Integer position = positions.get(id);
+                metadata.remove("libraryPosition");
+                if (position != null) metadata.put("libraryPosition", position);
+                rows.add(metadata);
             }
         }
+        rows.sort(Comparator.comparingInt(row -> row.optInt("libraryPosition", Integer.MAX_VALUE)));
+        for (JSONObject row : rows) result.put(row);
         return result;
     }
     synchronized JSONObject title(String id, boolean internal) throws JSONException {
@@ -181,5 +263,6 @@ final class Library extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase(); db.beginTransaction();
         try { db.delete("media", "parent=?", new String[]{id}); db.delete("titles", "id=?", new String[]{id}); db.setTransactionSuccessful(); }
         finally { db.endTransaction(); }
+        changed();
     }
 }

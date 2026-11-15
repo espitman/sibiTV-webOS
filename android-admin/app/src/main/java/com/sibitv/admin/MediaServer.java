@@ -122,6 +122,10 @@ final class MediaServer  {
             Response r = error(Response.Status.UNAUTHORIZED, "Authentication required");
             return r;
         }
+        if (path.equals("/api/v1/library-events") && method == Method.GET) {
+            if (!isAdmin && !tv(s)) return error(Response.Status.UNAUTHORIZED, "Authentication required");
+            return text(Response.Status.OK, "text/event-stream", "");
+        }
         if(path.equals("/api/v1/media-ticket")&&method==Method.POST){String auth=s.getHeaders().getOrDefault("authorization","");return json(Response.Status.OK,MediaTickets.issue(context,auth.startsWith("Bearer ")?auth.substring(7):""));}
         if(path.equals("/api/v1/disconnect")&&method==Method.POST){String auth=s.getHeaders().getOrDefault("authorization","");Pairing.get(context).revokeToken(auth.startsWith("Bearer ")?auth.substring(7):"");return json(Response.Status.OK,"{\"ok\":true}");}
         if(path.matches("/artwork/(w185|w300|w780|w1280)/[A-Za-z0-9._-]+\\.(jpg|png|webp)")&&(method==Method.GET||method==Method.HEAD)){String[] parts=path.split("/");File artwork=new Tmdb(context).cachedArtwork(parts[2],"/"+parts[3]);String mime=path.endsWith("png")?"image/png":path.endsWith("webp")?"image/webp":"image/jpeg";return newFixedLengthResponse(Response.Status.OK,mime,method==Method.HEAD?new ByteArrayInputStream(new byte[0]):new FileInputStream(artwork),artwork.length());}

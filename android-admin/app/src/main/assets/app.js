@@ -1,6 +1,6 @@
 'use strict';
 const native=!!window.SibiNative,root=document.querySelector('#app'),modal=document.querySelector('#modal');
-let state={titles:[],settings:{},server:{devices:[],requests:[]},workflow:{}},route={view:'library',tab:'Movies'},historyStack=[],serial=0,pending=new Map(),selectedFiles=new Set(),flowPoll=null,working=false,toastTimer,seasonCache=new Map(),seasonLoading=new Set(),code=null,secrets=null,reveal=false,filter='all',sort='added',search='',fileFilter='all';
+let state={titles:[],settings:{},server:{devices:[],requests:[]},workflow:{}},route={view:'library',tab:'Movies'},historyStack=[],serial=0,pending=new Map(),selectedFiles=new Set(),flowPoll=null,working=false,toastTimer,seasonCache=new Map(),seasonLoading=new Set(),code=null,secrets=null,reveal=false,filter='all',sort='manual',search='',fileFilter='all';
 let selectionScanId=null,flowEpoch=0;
 let tmdbSearch={query:'',type:'ALL',page:0,totalPages:0,results:[],loading:false,error:''},tmdbEpoch=0;
 const reviewIdentity=w=>w.scanId||JSON.stringify([w.folderUri,(w.files||[]).map(f=>f.uri||f.name)]);
@@ -40,7 +40,7 @@ const response=await fetch(path,{method,headers:{'Content-Type':'application/jso
 window.nativeResult=(id,response)=>{const p=pending.get(id);if(!p)return;clearTimeout(p.timer);pending.delete(id);if(response.ok)p.resolve(response.data);else p.reject(Error(response.error||'Operation failed'));};
 window.showToast=function(text){const t=document.querySelector('#toast');t.textContent=text;t.classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.add('hidden'),4500)};
 function go(view,args={},replace=false){if(!replace)historyStack.push({...route});route={view,tab:route.tab||'Movies',...args};secrets=null;reveal=false;render();if(view==='connect')loadCode();if(view==='episodes'||view==='match')ensureSeason();}
-window.appBack=()=>{if(modal.open){modal.close();return}if(state.workflow.busy&&['loading','scanning','importing'].includes(route.view)){showConfirm('Cancel this operation?','The original files will be kept.','cancel-work','Cancel operation');return}if(historyStack.length){route=historyStack.pop();render();if(route.view==='tmdb'&&Number.isFinite(route.resultsScrollTop))root.querySelector('.content').scrollTop=route.resultsScrollTop;}else if(route.view!=='library'){route={view:'library',tab:route.tab||'Movies'};render()}else if(native)api('/native/close').catch(()=>{});};
+window.appBack=()=>{if(route.reordering){void transitionGridControls(false);return;}if(root.querySelector('.title-order-menu')){closeTitleOrderMenu();return;}if(modal.open){modal.close();return}if(state.workflow.busy&&['loading','scanning','importing'].includes(route.view)){showConfirm('Cancel this operation?','The original files will be kept.','cancel-work','Cancel operation');return}if(historyStack.length){route=historyStack.pop();render();if(route.view==='tmdb'&&Number.isFinite(route.resultsScrollTop))root.querySelector('.content').scrollTop=route.resultsScrollTop;}else if(route.view!=='library'){route={view:'library',tab:route.tab||'Movies'};render()}else if(native)api('/native/close').catch(()=>{});};
 function syncFlow(force=false){const w=state.workflow||{};if(force||['loading','preview','folder','scanning','review','importing','success','workflowError'].includes(route.view)){route={...route,view:w.stage==='error'?'workflowError':w.stage||'add'};if(w.stage==='review'&&selectionScanId!==reviewIdentity(w)){selectedFiles=new Set((w.files||[]).map((f,i)=>i));selectionScanId=reviewIdentity(w);}render();}clearTimeout(flowPoll);if(w.busy)flowPoll=setTimeout(pollFlow,650);}
 async function pollFlow(){const epoch=flowEpoch;try{const next=await api('/api/admin/workflow');if(epoch!==flowEpoch)return;state.workflow=next;if(state.workflow.stage==='success')await refresh(false);syncFlow();}catch(e){showToast(e.message)}}
 async function refresh(draw=true){state=await api('/api/admin/state');if(draw)render();return state}
@@ -301,12 +301,215 @@ let loadingLibraryRoute=null;
 function librarySkeleton(){
  return `<div class="grid library-skeleton" role="status" aria-label="Loading library">${Array.from({length:6},(_,index)=>`<div aria-hidden="true" style="--card-delay:${Math.floor(index/2)*65}ms"><div class="library-skeleton-poster tmdb-shimmer"></div><span class="tmdb-shimmer"></span><span class="tmdb-shimmer"></span></div>`).join('')}</div>`;
 }
-function libraryView(){const type=route.tab==='Series'?'SERIES':'MOVIE';let items=state.titles.filter(t=>t.type===type);const total=items.length;const allVideos=items.flatMap(t=>t.files||[]).filter(video);items=items.filter(t=>t.title.toLowerCase().includes(search.toLowerCase())&&(filter!=='unmatched'||(t.files||[]).some(f=>video(f)&&!f.matched)));items.sort((a,b)=>sort==='name'?a.title.localeCompare(b.title):sort==='year'?fmtDate(b.releaseDate).localeCompare(fmtDate(a.releaseDate)):sort==='rating'?(b.rating||0)-(a.rating||0):(b.addedAt||0)-(a.addedAt||0));
-const head=`${brand()}<div class="heading"><div><h1>${route.tab}</h1><p>${!total?'Your personal collection':type==='SERIES'?total+' series · '+quantity(allVideos.length,'episode'):quantity(total,'movie')}</p></div><div class="library-actions">${iconbutton('play','watch','Watch library')}${iconbutton(route.showLibrarySearch?'x':'search','toggle-library-search',route.showLibrarySearch?'Close library search':'Search library','aria-expanded="'+!!route.showLibrarySearch+'"')}${iconbutton('plus','add','Add title','','add')}</div></div>`;
+const libraryType=()=>route.tab==='Series'?'SERIES':'MOVIE';
+function libraryOrderKey(){return 'sibitv-order-'+route.tab;}
+function savedLibraryOrder(){
+ if(route.reordering&&libraryOrderDraft.length)return libraryOrderDraft.map(title=>title.id);
+ const shared=state.titles.filter(title=>title.type===libraryType()&&Number.isInteger(title.libraryPosition));
+ if(shared.length)return shared.map(title=>title.id);
+ try{
+  const order=JSON.parse(localStorage.getItem(libraryOrderKey()));
+  return Array.isArray(order)?order:null;
+ }catch{return null;}
+}
+let libraryOrderDraft=[];
+function orderedLibraryTitles(){
+ const positions=new Map((savedLibraryOrder()||[]).map((id,index)=>[id,index]));
+ return state.titles.filter(title=>title.type===libraryType())
+  .sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity)||(b.addedAt||0)-(a.addedAt||0));
+}
+async function saveLibraryOrder(titles){
+ const key=libraryOrderKey(),selectedRoute=route;
+ const result=await api('/api/admin/title-order',{type:libraryType(),ids:titles.map(title=>title.id)});
+ state.titles=result.titles;
+ try{localStorage.removeItem(key);}catch{}
+ if(route!==selectedRoute)return;
+ filter='all';sort='manual';search='';
+ if(modal.open)modal.close();
+ if(route.reordering)await transitionGridControls(false,true,true);
+ else render();
+}
+let titlePress;
+let ignoreTitleClick;
+function closeTitleOrderMenu(){
+ root.querySelector('.title-order-menu')?.remove();
+ root.querySelector('.title-order-backdrop')?.remove();
+}
+function openTitleOrderMenu(card){
+ if(!card.isConnected||modal.open||root.querySelector('.title-order-menu'))return;
+ ignoreTitleClick=card;
+ const menu=document.createElement('div');
+ menu.className='title-order-menu';
+ const title=titleById(card.dataset.id);
+ const id=attr('id',card.dataset.id);
+ const files=(title?.files||[]).filter(file=>video(file)&&(title.type==='MOVIE'||file.matched));
+ const watched=title?.manuallyWatched||(title?.type==='MOVIE'?files.some(file=>file.watched):files.length>0&&files.every(file=>file.watched));
+ menu.innerHTML=`
+  <button type="button" ${act('title',id)}>${ic('info')} View details</button>
+  <button type="button" ${act('library-title-first',id)}>${ic('arrow-up')} Move to top</button>
+  <button type="button" ${act('library-title-watched',id+' '+attr('watched',!watched))}>${ic(watched?'rotate-ccw':'check')} ${watched?'Mark as unwatched':'Mark as watched'}</button>
+  <button type="button" ${act('close-title-order-menu')}>${ic('x')} Close</button>`;
+ const backdrop=document.createElement('div');
+ backdrop.className='title-order-backdrop';
+ backdrop.addEventListener('click',closeTitleOrderMenu);
+ root.append(backdrop,menu);
+ const bounds=card.getBoundingClientRect();
+ menu.style.left=Math.max(8,Math.min(bounds.left,innerWidth-menu.offsetWidth-8))+'px';
+ menu.style.top=Math.max(8,Math.min(bounds.top+8,innerHeight-menu.offsetHeight-8))+'px';
+ icons();
+}
+root.addEventListener('scroll',closeTitleOrderMenu,true);
+document.addEventListener('keydown',event=>{if(event.key==='Escape')closeTitleOrderMenu();});
+root.addEventListener('pointerdown',event=>{
+ const card=event.target.closest('#library-grid .media-card');
+ if(route.reordering||!card||event.button!==0||!event.isPrimary)return;
+ ignoreTitleClick=null;
+ const timer=setTimeout(()=>openTitleOrderMenu(card),430);
+ titlePress={timer,x:event.clientX,y:event.clientY};
+});
+function cancelTitlePress(){clearTimeout(titlePress?.timer);titlePress=null;}
+root.addEventListener('pointermove',event=>{
+ if(titlePress&&Math.hypot(event.clientX-titlePress.x,event.clientY-titlePress.y)>9)cancelTitlePress();
+});
+document.addEventListener('pointerup',cancelTitlePress);
+document.addEventListener('pointercancel',cancelTitlePress);
+root.addEventListener('contextmenu',event=>{const card=event.target.closest('#library-grid .media-card');if(!card)return;event.preventDefault();cancelTitlePress();if(!route.reordering)openTitleOrderMenu(card);});
+let gridDrag;
+root.addEventListener('pointerdown',event=>{
+ const grip=event.target.closest('.grid-orderable .library-card-art');
+ if(!grip||!event.isPrimary||event.button!==0)return;
+ event.preventDefault();
+ const card=grip.closest('.media-card');
+ const bounds=card.getBoundingClientRect(),ghost=card.querySelector('.library-card-art').cloneNode(true);
+ ghost.classList.add('grid-order-ghost');
+ ghost.style.width=bounds.width+'px';
+ ghost.setAttribute('aria-hidden','true');
+ root.append(ghost);
+ gridDrag={id:event.pointerId,card,ghost,x:event.clientX,y:event.clientY,
+  offsetX:event.clientX-bounds.left,offsetY:event.clientY-bounds.top};
+ root.setPointerCapture(event.pointerId);
+ card.classList.add('grid-order-selected');
+ gridDrag.frame=requestAnimationFrame(updateGridDrag);
+});
+root.addEventListener('pointermove',event=>{
+ if(gridDrag?.id!==event.pointerId)return;
+ gridDrag.x=event.clientX;
+ gridDrag.y=event.clientY;
+});
+function updateGridDrag(){
+ if(!gridDrag)return;
+ const {card,ghost,x,y,offsetX,offsetY}=gridDrag;
+ ghost.style.transform=`translate3d(${x-offsetX}px,${y-offsetY}px,0)`;
+ const content=card.closest('.content');
+ if(!content){ghost.remove();gridDrag=null;return;}
+ const bounds=content.getBoundingClientRect();
+ if(y>bounds.bottom-52)content.scrollTop+=14;
+ if(y<bounds.top+72)content.scrollTop-=14;
+ const grid=card.parentElement;
+ const gridBounds=grid.getBoundingClientRect();
+ const target=y>=bounds.top&&y<bounds.bottom&&[...grid.children].find(item=>{
+  const left=gridBounds.left+item.offsetLeft,top=gridBounds.top+item.offsetTop;
+  return x>=left&&x<left+item.offsetWidth&&y>=top&&y<top+item.offsetHeight;
+ });
+ if(target&&target!==card){
+  const from=libraryOrderDraft.findIndex(title=>title.id===card.dataset.id);
+  const to=libraryOrderDraft.findIndex(title=>title.id===target.dataset.id);
+  if(from>=0&&to>=0){
+   libraryOrderDraft.splice(to,0,libraryOrderDraft.splice(from,1)[0]);
+   const siblings=[...card.parentElement.children].slice(Math.min(from,to),Math.max(from,to)+1).filter(item=>item!==card);
+   const before=siblings.map(item=>[item.offsetLeft,item.offsetTop]);
+   if(to>from)target.after(card);else target.before(card);
+   if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    siblings.forEach((item,index)=>{
+     const [left,top]=before[index];
+     const dx=left-item.offsetLeft,dy=top-item.offsetTop;
+     item.getAnimations().forEach(animation=>animation.cancel());
+     item.animate([{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],
+      {duration:145,easing:'ease-out'});
+    });
+   }
+  }
+ }
+ gridDrag.frame=requestAnimationFrame(updateGridDrag);
+}
+root.addEventListener('lostpointercapture',event=>{
+ if(gridDrag?.id!==event.pointerId)return;
+ cancelAnimationFrame(gridDrag.frame);
+ gridDrag.ghost.remove();
+ gridDrag.card.classList.remove('grid-order-selected');
+ gridDrag=null;
+});
+async function transitionGridControls(reordering,preserve=true,keepGrid=false){
+ const selectedRoute=route;
+ const toolbar=root.querySelector('.library-actions');
+ const motion=toolbar&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+ if(motion){
+  const exit=toolbar.animate([{opacity:1,transform:'translateY(0)'},{opacity:0,transform:'translateY(-5px)'}],
+   {duration:110,easing:'ease-in',fill:'forwards'});
+  await exit.finished.catch(()=>{});
+ }
+ if(route!==selectedRoute)return;
+ if(reordering)route.reordering=true;
+ else delete route.reordering;
+ if(keepGrid&&toolbar?.isConnected){
+  const template=document.createElement('template');
+  template.innerHTML=libraryView();
+  toolbar.replaceChildren(...template.content.querySelector('.library-actions').childNodes);
+  root.querySelector('#library-grid')?.classList.remove('grid-orderable');
+  toolbar.getAnimations().forEach(animation=>animation.cancel());
+  icons();
+ }else render(preserve);
+ if(motion)root.querySelector('.library-actions')?.animate(
+  [{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],
+  {duration:160,easing:'ease-out'}
+ );
+}
+function libraryView(){const type=route.tab==='Series'?'SERIES':'MOVIE';let items=state.titles.filter(t=>t.type===type);const total=items.length;const allVideos=items.flatMap(t=>t.files||[]).filter(video);items=items.filter(t=>t.title.toLowerCase().includes(search.toLowerCase())&&(filter!=='unmatched'||(t.files||[]).some(f=>video(f)&&!f.matched)));const activeSort=filter==='recent'?'added-desc':sort;
+items.sort((a,b)=>{
+ if(activeSort==='name')return a.title.localeCompare(b.title);
+ if(activeSort==='rating')return (b.rating||0)-(a.rating||0);
+ if(activeSort.startsWith('year-')){
+  const year=title=>Number(String(title.releaseDate||'').slice(0,4))||0;
+  const first=year(a),second=year(b);
+  if(!first||!second)return Number(!first)-Number(!second);
+  return activeSort==='year-asc'?first-second:second-first;
+ }
+ return activeSort==='added-asc'?(a.addedAt||0)-(b.addedAt||0):(b.addedAt||0)-(a.addedAt||0);
+});
+const order=savedLibraryOrder();
+if(order&&activeSort==='manual'){
+ const positions=new Map(order.map((id,index)=>[id,index]));
+ items.sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity));
+}
+const actions=route.reordering
+ ? iconbutton('check','save-library-order','Save order')+iconbutton('x','cancel-grid-order','Cancel reorder')
+ : iconbutton(route.showLibrarySearch?'x':'search','toggle-library-search',route.showLibrarySearch?'Close library search':'Search library','aria-expanded="'+!!route.showLibrarySearch+'"')+iconbutton('plus','add','Add title','','add')+iconbutton('ellipsis-vertical','library-menu','Library options');
+const head=`${brand()}<div class="heading"><div><h1>${route.tab}</h1><p>${!total?'Your personal collection':type==='SERIES'?total+' series · '+quantity(allVideos.length,'episode'):quantity(total,'movie')}</p></div><div class="library-actions">${actions}</div></div>`;
 if(loadingLibraryRoute===route)return screen(head+librarySkeleton());
 if(!total)return screen(`${head}<div class="center empty-state"><div class="bigicon">${ic(type==='SERIES'?'layers-2':'film')}</div><h1>Your library starts here</h1><p>Add a TMDB ID, choose the ${type==='SERIES'?'series':'movie'}’s folder and we’ll take care of the details.</p><div style="width:100%;margin-top:28px">${button('Add your first '+(type==='SERIES'?'series':'movie'),'add','plus')}</div><div class="sub" style="margin-top:18px">Files stay on your phone. Your TV streams them.</div></div>`);
-return screen(`${head}${route.showLibrarySearch?`<div class="search">${ic('search')}<input id="search" placeholder="Search ${route.tab.toLowerCase()}" value="${esc(search)}" autocomplete="off" aria-label="Search library"><button class="end" aria-label="Filter and sort" ${act('filters')}>${ic('sliders-horizontal')}</button></div>`:''}${tabs([['all','All '+route.tab.toLowerCase()],['recent','Recently added'],['unmatched','Unmatched']],filter,'filter')}<div id="library-grid" class="grid">${cards(items,type)}</div>${!items.length?emptyBlock('No matching titles','Try another search or filter.'):''}`)}
-function cards(items,type){return items.map(t=>{const files=(t.files||[]).filter(video),seasons=new Set(files.filter(f=>f.matched).map(f=>f.season)).size;return `<button class="media-card" ${act('title',attr('id',t.id))}>${poster(t)}<div class="cardname">${esc(t.title)}</div><div class="sub">${esc(fmtDate(t.releaseDate))} · ${type==='SERIES'?seasons+' linked season'+(seasons===1?'':'s'):files.length+' version'+(files.length===1?'':'s')}</div>${files.some(f=>!f.matched)?'<div class="subtitle-line">Needs matching</div>':''}</button>`}).join('')}
+return screen(`${head}${route.showLibrarySearch?`<div class="search">${ic('search')}<input id="search" placeholder="Search ${route.tab.toLowerCase()}" value="${esc(search)}" autocomplete="off" aria-label="Search library"><button class="end" aria-label="Filter and sort" ${act('library-search-sort')}>${ic('sliders-horizontal')}</button></div>`:''}${tabs([['all','All '+route.tab.toLowerCase()],['recent','Recently added'],['unmatched','Unmatched']],filter,'filter')}<div id="library-grid" class="grid${route.reordering?' grid-orderable':''}">${cards(items,type)}</div>${!items.length?emptyBlock('No matching titles','Try another search or filter.'):''}`)}
+function viewingStatus(files,total=1,series=false,onPoster=false){
+ const watched=files.filter(file=>file.watched);
+ const completed=series?new Set(watched.map(file=>file.season+':'+file.episode)).size:watched.length;
+ if(total>0&&completed>=total)return onPoster?watchedPosterBadge:'<span class="viewing-status complete">Watched</span>';
+ if(onPoster&&!completed&&!files.some(file=>file.position>0))return '';
+ const percent=Math.min(99,Math.max(1,Math.round(Math.max(0,...files.map(file=>file.duration>0?file.position/file.duration:0))*100)));
+ if(completed||files.some(file=>file.position>0)){
+  if(onPoster){
+   const progress=series&&total>0?Math.max(1,Math.round(completed/total*100),completed?0:percent):percent;
+   return `<progress class="poster-watch-progress" max="100" value="${progress}" aria-label="Watch progress"></progress>`;
+  }
+  const label=series?'In progress':files.some(file=>file.duration>0)?'In progress · '+percent+'%':'In progress';
+  return `<span class="viewing-status in-progress">${label}</span>`;
+ }
+ return '<span class="viewing-status">Unwatched</span>';
+}
+const watchedPosterBadge='<span class="poster-watched" role="img" aria-label="Watched">✓</span>';
+function posterViewingStatus(t,files=(t.files||[]).filter(video)){
+ const type=t.type;
+ return t.manuallyWatched?watchedPosterBadge:viewingStatus(type==='SERIES'?files.filter(f=>f.matched&&f.season>0):files,type==='SERIES'?(t.seasons||[]).filter(season=>season.season_number>0).reduce((sum,season)=>sum+Number(season.episode_count||0),0):1,type==='SERIES',true);
+}
+function cards(items,type){return items.map(t=>{const files=(t.files||[]).filter(video),seasons=new Set(files.filter(f=>f.matched).map(f=>f.season)).size;const status=posterViewingStatus(t,files);return `<button class="media-card" ${act('title',attr('id',t.id))}><div class="library-card-art">${poster(t)}<span class="poster-viewing-status">${status}</span></div><div class="cardname">${esc(t.title)}</div><div class="sub">${esc(fmtDate(t.releaseDate))} · ${type==='SERIES'?seasons+' linked season'+(seasons===1?'':'s'):files.length+' version'+(files.length===1?'':'s')}</div>${files.some(f=>!f.matched)?'<div class="subtitle-line">Needs matching</div>':''}</button>`}).join('')}
 function detailsView(){const t=currentTitle();if(!t)return missing();const series=t.type==='SERIES',tab=route.section||'overview',files=t.files||[],vids=files.filter(video);let body='';
 if(tab==='seasons'){const seasons=t.seasons||[];body=`<p>${quantity(vids.length,'video file')} in your library</p>${seasons.length?seasons.map(s=>{const n=vids.filter(f=>f.matched&&f.season===s.season_number).length;return `<button class="season" ${act('season',attr('season',s.season_number))}><span class="season-poster">${s.poster_path||posterSrc(t)?`<img src="${esc(s.poster_path?'https://image.tmdb.org/t/p/w154'+s.poster_path:posterSrc(t))}" alt="" loading="lazy">`:''}</span><span class="grow"><h3>${esc(s.name)}</h3><p>${s.episode_count} episodes · ${esc(fmtDate(s.air_date))}</p><span class="sub">${quantity(n,'file')} linked</span></span>${ic('chevron-right')}</button>`}).join(''):emptyBlock('No seasons loaded','Refresh the details from TMDB.')}`;}
 else body=`<div class="eyebrow">OVERVIEW</div><p class="overview">${summary(t.overview,302)}</p><section class="library-status-card"><div class="library-status-heading"><h3>Library status</h3><span class="tag">${vids.length?'Files linked':'No video files'}</span></div><div class="cinema-file-facts">${kv('Source folder',t.hasFolder?t.folderName||'Linked folder':'Not linked')}${kv('Video files',vids.length?quantity(vids.length,'file')+' · '+bytes(vids.reduce((s,f)=>s+Math.max(0,f.size),0)):'0 files')}${kv('Subtitles',files.filter(f=>!video(f)).length+' files')}${kv('TMDB ID',t.tmdbId)}</div><div class="topmargin">${button(t.hasFolder?'Change folder':'Add folder','link-folder','folder-open',true)}</div></section><div class="footertext">Metadata provided by TMDB</div>`;
@@ -333,7 +536,7 @@ function posterSrc(t){return t.posterUrl||(/^\/[a-zA-Z0-9._-]+$/.test(t.posterPa
 function filesPanel(){const t=currentTitle();if(!t)return missing();const all=t.files||[],files=all.filter(f=>fileFilter==='all'||(fileFilter==='video'?video(f):!video(f)));return `${tabs([['all','All files'],['video','Video'],['subtitles','Subtitles']],fileFilter,'file-filter')}${files.length?files.map(f=>`<button class="file file-button" ${act('file',attr('file',f.id))}><span class="fileicon">${ic(video(f)?'file-video':'captions')}</span><span style="min-width:0;flex:1"><span class="filename">${esc(f.filename)}</span><span class="sub" style="display:block">${esc(fileMeta(f,t))}</span>${!f.matched&&video(f)?'<span class="warn" style="font-size:10px">Needs matching</span>':''}${f.subtitleFor?'<span class="sub" style="display:block">Linked to a video</span>':''}</span><span class="check ${f.matched?'':'dim'}">${ic(f.matched?'check':'minus')}</span></button>`).join(''):emptyBlock('No files in this filter','Choose another file type.')}<div class="panel quiet"><div class="row">${ic('folder-open')}<div><h3>Linked folder</h3><p>${esc(t.folderName||'No folder linked')}</p></div></div><div class="line"></div><button class="link" ${act('link-folder')}>${t.hasFolder?'Change folder':'Add folder'}</button>${t.hasFolder?'<button class="link" style="margin-left:20px" data-action="rescan">Rescan folder</button>':''}</div>${alertBox('Files stay in their original folder. Removing a library item keeps the original files.')}`}
 function filesView(){const t=currentTitle();if(!t)return missing();const all=t.files||[],files=all.filter(f=>fileFilter==='all'||(fileFilter==='video'?video(f):!video(f)));return screen(`${topbar(t.type==='MOVIE'?'Movie files':'Series files')}<div class="row" style="margin:18px 0 25px"><div class="mini" style="width:60px">${poster(t)}</div><div><h2>${esc(t.title)}</h2><p>${quantity(all.filter(video).length,'video file')} · ${quantity(all.filter(f=>!video(f)).length,'subtitle')}</p></div></div>${filesPanel()}`)}
 function fileMeta(f,t){const info=f.info||{};return (video(f)?(info.height>=2160?'4K UHD · ':info.height>=1080?'Full HD · ':info.height?info.height+'p · ':'')+(t?.type==='SERIES'&&f.matched?'S'+String(f.season).padStart(2,'0')+'E'+String(f.episode).padStart(2,'0')+' · ':''):'Subtitle · ')+bytes(f.size)}
-function episodeView(){const t=currentTitle();if(!t)return missing();const key=t.id+':'+route.season,s=(t.seasonDetails||[]).find(season=>season.season_number===route.season)||seasonCache.get(key);return screen(`${topbar('Season '+route.season)}<div class="row" style="margin:20px 0 25px"><div class="mini" style="width:65px">${poster(t)}</div><div><div class="eyebrow">${esc(t.title)}</div><h1>Season ${route.season}</h1><p>${s?(s.episodes||[]).length+' episodes · '+fmtDate(s.air_date):'Loading episode details…'}</p></div></div>${tabs([['episodes','Episodes'],['files','Folder']],route.section||'episodes','episode-tab')}<div class="season-content">${route.section==='files'?(t.files||[]).filter(f=>f.season===route.season).map(f=>`<button class="file file-button" ${act('file',attr('file',f.id))}>${ic('file-video')}<span class="filename">${esc(f.filename)}</span>${ic('chevron-right')}</button>`).join(''):!s&&!route.seasonError?librarySkeleton():!s?`<div class="spincenter">${ic('loader-circle')}<p>${esc(route.seasonError||'Reading TMDB episode details…')}</p>${route.seasonError?button('Try again','retry-season','rotate-cw',true):''}</div>`:(s.episodes||[]).map(e=>{const f=(t.files||[]).find(f=>video(f)&&f.matched&&f.season===route.season&&f.episode===e.episode_number);return `<button class="episode" ${act(f?'file':'unlinked-episode',f?attr('file',f.id):attr('episode',e.episode_number))}><span class="epnum">${String(e.episode_number).padStart(2,'0')}</span><span style="flex:1"><h3 style="font-size:13px">${esc(e.name)}</h3><span class="sub" style="display:block">S${String(route.season).padStart(2,'0')}E${String(e.episode_number).padStart(2,'0')} · ${e.runtime?e.runtime+' min':'Runtime unknown'}</span><span class="sub" style="display:block;color:${f?'#65c596':'#8b8b96'}">${ic(f?'check':'minus')}${f?' File matched':' No file linked'}</span></span>${ic('chevron-right')}</button>`}).join('')}</div>`)}
+function episodeView(){const t=currentTitle();if(!t)return missing();const key=t.id+':'+route.season,s=(t.seasonDetails||[]).find(season=>season.season_number===route.season)||seasonCache.get(key);return screen(`${topbar('Season '+route.season)}<div class="row" style="margin:20px 0 25px"><div class="mini" style="width:65px">${poster(t)}</div><div><div class="eyebrow">${esc(t.title)}</div><h1>Season ${route.season}</h1><p>${s?(s.episodes||[]).length+' episodes · '+fmtDate(s.air_date):'Loading episode details…'}</p></div></div>${tabs([['episodes','Episodes'],['files','Folder']],route.section||'episodes','episode-tab')}<div class="season-content">${route.section==='files'?(t.files||[]).filter(f=>f.season===route.season).map(f=>`<button class="file file-button" ${act('file',attr('file',f.id))}>${ic('file-video')}<span class="filename">${esc(f.filename)}</span>${ic('chevron-right')}</button>`).join(''):!s&&!route.seasonError?librarySkeleton():!s?`<div class="spincenter">${ic('loader-circle')}<p>${esc(route.seasonError||'Reading TMDB episode details…')}</p>${route.seasonError?button('Try again','retry-season','rotate-cw',true):''}</div>`:(s.episodes||[]).map(e=>{const episodeFiles=(t.files||[]).filter(f=>video(f)&&f.matched&&f.season===route.season&&f.episode===e.episode_number),f=episodeFiles[0];return `<button class="episode" ${act(f?'file':'unlinked-episode',f?attr('file',f.id):attr('episode',e.episode_number))}><span class="epnum">${String(e.episode_number).padStart(2,'0')}</span><span style="flex:1"><h3 style="font-size:13px">${esc(e.name)}</h3><span class="sub" style="display:block">S${String(route.season).padStart(2,'0')}E${String(e.episode_number).padStart(2,'0')} · ${e.runtime?e.runtime+' min':'Runtime unknown'}</span><span class="sub" style="display:block;color:${f?'#65c596':'#8b8b96'}">${ic(f?'check':'minus')}${f?' File matched':' No file linked'}</span>${viewingStatus(episodeFiles)}</span>${ic('chevron-right')}</button>`}).join('')}</div>`)}
 function castPanel(){const t=currentTitle();if(!t)return missing();const kind=(route.view==='details'?route.creditKind:route.section)||'cast',people=t[kind]||[];return `${tabs([['cast','Cast'],['crew','Crew']],kind,'cast-tab')}${people.length?people.map(p=>`<div class="castrow">${creditPhoto(p)}<div style="margin-left:12px"><h3 style="font-size:13px">${esc(p.name)}</h3><p style="font-size:12px">${esc(p.character||p.job||'')}</p></div></div>`).join(''):emptyBlock('No credits loaded','Use Refresh from TMDB to load credits.')}<div class="footertext">Cast information from TMDB</div>`}
 function castView(){const t=currentTitle();if(!t)return missing();const kind=route.section||'cast',people=t[kind]||[];return screen(`${topbar('Cast & crew')}<div class="row" style="margin:17px 0 26px"><div class="mini" style="width:48px">${poster(t)}</div><div><h3>${esc(t.title)}</h3><p>${esc(fmtDate(t.releaseDate))} · Cast & crew</p></div></div>${castPanel()}`)}
 function addView(){return screen(`${step(1,'Add a title','Start with its TMDB ID. We’ll find the correct details and artwork.')}<div class="form-width"><span class="label">Content type</span><div class="seg"><button class="${route.type!=='SERIES'?'on':''}" ${act('type',attr('value','MOVIE'))}>Movie</button><button class="${route.type==='SERIES'?'on':''}" ${act('type',attr('value','SERIES'))}>TV series</button></div>${field('TMDB ID','tmdb-id',route.tmdbId||'','number','min="1" inputmode="numeric" placeholder="e.g. 438631" autocomplete="off"')}<div class="hint">Find the numeric ID in the movie or series URL on TMDB.</div><button class="link topmargin" data-action="open-tmdb">Search TMDB by title</button><div class="panel quiet" style="margin-top:30px"><div class="row">${ic('database')}<div><h3>Details from TMDB</h3><p>Title, artwork, cast and episode information are filled in automatically.</p></div></div></div><div class="row" style="margin:26px 0;align-items:start;color:#888894">${ic('folder')}<p>Folder selection is optional. You can link or change it later from the title details.</p></div></div>`,bottom('Find title','find-title','search'))}
@@ -359,7 +562,7 @@ const revealedTmdbResults=new WeakSet();
 function animateDetails(content,animateBackdrop=true){
  previewObserver?.disconnect();
  const preview=content?.querySelector('.tmdb-preview-content,.library-detail-content,#library-grid,.season-content,.tmdb-table');
- if(!preview||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ if(!preview||route.reordering||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
  const isTmdbResults=preview.matches('.tmdb-table');
  const isLibraryGrid=isTmdbResults||preview.matches('#library-grid,.season-content')||route.section==='cast';
  const initialScrollTop=content.scrollTop;
@@ -403,7 +606,7 @@ function animateDetails(content,animateBackdrop=true){
  }
 }
 let renderedView;
-function render(preserve=false){const entering=renderedView!==route.view;renderedView=route.view;if(route.view==='review'){selectedFiles=new Set([...selectedFiles].filter(i=>Number.isInteger(i)&&i>=0&&i<(state.workflow.files||[]).length));route.reviewScanId=reviewIdentity(state.workflow);route.reviewFiles=[...selectedFiles].map(i=>(state.workflow.files||[])[i]?.uri||(state.workflow.files||[])[i]?.name);}try{localStorage.setItem('sibitv-route',JSON.stringify(route));}catch{}const old=root.querySelector('.content')?.scrollTop||0;const views={library:libraryView,tmdb:tmdbView,'tmdb-preview':tmdbPreviewView,details:detailsView,files:filesView,episodes:episodeView,cast:castView,add:addView,preview:previewView,folder:folderView,loading:progressView,scanning:progressView,importing:progressView,review:reviewView,match:matchView,success:successView,server:serverView,connect:connectView,settings:settingsView,security:securityView,edit:editView,workflowError:errorView,'folder-error':errorView,login:loginView};root.innerHTML=(views[route.view]||libraryView)();const content=root.querySelector('.content');if(content?.firstElementChild?.classList.contains('brandrow')){const header=document.createElement('header');header.className='sticky-header';const parts=[];let part=content.firstElementChild;while(part&&(part.matches('.brandrow,.heading')||['library','tmdb'].includes(route.view)&&part.matches('.search,.tabs,.tmdb-controls'))){parts.push(part);part=part.nextElementSibling;}content.prepend(header);parts.forEach(part=>header.append(part));}icons();if(preserve)root.querySelector('.content').scrollTop=old;animateDetails(content);
+function render(preserve=false){const entering=renderedView!==route.view;renderedView=route.view;if(route.view==='review'){selectedFiles=new Set([...selectedFiles].filter(i=>Number.isInteger(i)&&i>=0&&i<(state.workflow.files||[]).length));route.reviewScanId=reviewIdentity(state.workflow);route.reviewFiles=[...selectedFiles].map(i=>(state.workflow.files||[])[i]?.uri||(state.workflow.files||[])[i]?.name);}try{localStorage.setItem('sibitv-route',JSON.stringify({...route,reordering:undefined}));}catch{}const old=root.querySelector('.content')?.scrollTop||0;const views={library:libraryView,tmdb:tmdbView,'tmdb-preview':tmdbPreviewView,details:detailsView,files:filesView,episodes:episodeView,cast:castView,add:addView,preview:previewView,folder:folderView,loading:progressView,scanning:progressView,importing:progressView,review:reviewView,match:matchView,success:successView,server:serverView,connect:connectView,settings:settingsView,security:securityView,edit:editView,workflowError:errorView,'folder-error':errorView,login:loginView};root.innerHTML=(views[route.view]||libraryView)();const content=root.querySelector('.content');if(content?.firstElementChild?.classList.contains('brandrow')){const header=document.createElement('header');header.className='sticky-header';const parts=[];let part=content.firstElementChild;while(part&&(part.matches('.brandrow,.heading')||['library','tmdb'].includes(route.view)&&part.matches('.search,.tabs,.tmdb-controls'))){parts.push(part);part=part.nextElementSibling;}content.prepend(header);parts.forEach(part=>header.append(part));}icons();if(preserve)root.querySelector('.content').scrollTop=old;animateDetails(content);
  if(entering&&['server','settings','tmdb'].includes(route.view)&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
   const viewportBottom=content.getBoundingClientRect().bottom;
   const visibleItems=[...content.children].filter(item=>
@@ -425,7 +628,7 @@ async function ensureSeason(){const t=currentTitle();if(!t)return;const season=r
 async function withWorking(fn){if(working)return;working=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);try{await fn()}catch(e){showToast(e.message)}finally{working=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);}}
 async function pickFolder(){if(native){await api('/native/folder',{});return;}const {folders}=await api('/api/admin/folders');showModal(`<h2>Choose a folder</h2><p>New folder permissions must be granted on the phone. Previously approved folders are available below.</p><div class="menulist">${folders.map(f=>`<button ${act('existing-folder',attr('uri',f.uri))}>${ic('folder-open')}${esc(f.name)}</button>`).join('')}</div><button class="btn text" data-action="close-modal">Close</button>`)}
 async function action(name,el){switch(name){
-case 'tab':historyStack=[];search='';filter='all';sort='added';route={view:el.dataset.tab==='Server'?'server':el.dataset.tab==='Settings'?'settings':el.dataset.tab==='TMDB'?'tmdb':'library',tab:el.dataset.tab};if(route.view==='tmdb'){route.tmdbQuery=tmdbSearch.query;route.tmdbType=tmdbSearch.type;}{
+case 'tab':historyStack=[];search='';filter='all';sort='manual';route={view:el.dataset.tab==='Server'?'server':el.dataset.tab==='Settings'?'settings':el.dataset.tab==='TMDB'?'tmdb':'library',tab:el.dataset.tab};if(route.view==='tmdb'){route.tmdbQuery=tmdbSearch.query;route.tmdbType=tmdbSearch.type;}{
  const nextRoute=route;
  if(route.view==='library')loadingLibraryRoute=route;
  render();
@@ -451,11 +654,70 @@ case 'tmdb-preview':await showTmdbPreview(Number(el.dataset.id),el.dataset.type)
 case 'tmdb-result':if(state.workflow.busy){showToast('Finish or cancel the current operation before adding another title.');break;}if(modal.open)modal.close();await withWorking(async()=>{historyStack.push({...route});clearScanSelection();state.workflow=await api('/api/admin/tmdb',{tmdbId:Number(el.dataset.id),type:el.dataset.type});syncFlow(true)});break;
 case 'add':if(state.workflow.busy){syncFlow(true);break}go('add',{type:route.tab==='Series'?'SERIES':'MOVIE'});break;
 case 'type':route.tmdbId=document.querySelector('#tmdb-id')?.value;route.type=el.dataset.value;render();break;
-case 'title':if(modal.open)modal.close();go('details',{id:el.dataset.id});break;
+case 'title':if(route.reordering)break;closeTitleOrderMenu();if(el===ignoreTitleClick){ignoreTitleClick=null;break;}if(modal.open)modal.close();go('details',{id:el.dataset.id});break;
 case 'toggle-library-search':route.showLibrarySearch=!route.showLibrarySearch;if(!route.showLibrarySearch)search='';render();if(route.showLibrarySearch)document.querySelector('#search')?.focus();break;
-case 'filter':filter=el.dataset.value;if(filter==='recent')sort='added';render();break;
-case 'filters':showModal(`<h2>Sort your library</h2><div class="menulist">${[['added','Recently added'],['name','Title A–Z'],['year','Release year'],['rating','TMDB rating']].map(([v,l])=>`<button ${act('sort',attr('value',v))}>${ic(v===sort?'check':'minus')}${l}</button>`).join('')}</div><button class="btn text" data-action="close-modal">Close</button>`);break;
-case 'sort':sort=el.dataset.value;modal.close();render();break;
+case 'filter':filter=el.dataset.value;render();break;
+case 'library-menu':
+case 'library-search-sort':{
+ const menu=document.createElement('div');
+ menu.className='title-order-menu library-options-menu';
+ menu.innerHTML=`
+  <button type="button" ${act('filters')}>${ic('arrow-down-up')} Sort library</button>
+  ${orderedLibraryTitles().length>1?`<button type="button" ${act('edit-grid-order')}>${ic('list-ordered')} Reorder library</button>`:''}
+  <button type="button" ${act('watch')}>${ic('play')} Watch library</button>`;
+ const backdrop=document.createElement('div');
+ backdrop.className='title-order-backdrop library-options-backdrop';
+ backdrop.addEventListener('click',closeTitleOrderMenu);
+ menu.addEventListener('click',event=>{if(!event.target.closest('[data-action=filters]'))closeTitleOrderMenu();});
+ root.append(backdrop,menu);
+ const bounds=el.getBoundingClientRect();
+ menu.style.left=Math.max(8,Math.min(bounds.right-menu.offsetWidth,innerWidth-menu.offsetWidth-8))+'px';
+ menu.style.top=bounds.bottom+6+'px';
+ icons();
+ if(name==='library-search-sort')await action('filters',menu.querySelector('[data-action=filters]'));
+ break;
+}
+case 'filters':{
+ const options=`<div class="menulist">${[['manual','Manual order'],['year-asc','Release year · Oldest first'],['year-desc','Release year · Newest first'],['added-asc','Date added · Oldest first'],['added-desc','Date added · Newest first'],['name','Title A–Z'],['rating','TMDB rating']].map(([value,label])=>`<button ${act('sort',attr('value',value))}>${ic(value===sort?'check':'minus')}${label}</button>`).join('')}</div>`;
+ const menu=el.closest('.library-options-menu');
+ if(menu){
+  const right=menu.getBoundingClientRect().right;
+  menu.style.left='auto';
+  menu.style.right=Math.max(8,innerWidth-right)+'px';
+  menu.innerHTML=options;
+  menu.style.maxHeight=Math.max(44,innerHeight-menu.getBoundingClientRect().top-8)+'px';
+  icons();
+ }else{
+  showModal(`<h2>Sort your library</h2>${options}<button class="btn text" ${act('close-modal')}>Close</button>`);
+ }
+ break;
+}
+case 'edit-grid-order':
+ if(modal.open)modal.close();
+ libraryOrderDraft=orderedLibraryTitles();
+ filter='all';sort='manual';search='';
+ await transitionGridControls(true);break;
+case 'cancel-grid-order':await transitionGridControls(false);break;
+case 'close-title-order-menu':closeTitleOrderMenu();break;
+case 'library-title-watched':
+ await withWorking(async()=>{
+  const result=await api('/api/admin/title-watched',{id:el.dataset.id,watched:el.dataset.watched==='true'});
+  state.titles=result.titles;
+  closeTitleOrderMenu();
+  const title=titleById(el.dataset.id);
+  const card=root.querySelector(`#library-grid .media-card[data-id="${CSS.escape(el.dataset.id)}"] .poster-viewing-status`);
+  if(title&&card)card.innerHTML=posterViewingStatus(title);
+ });
+ break;
+case 'library-title-first':{
+ closeTitleOrderMenu();
+ const titles=orderedLibraryTitles();
+ const index=titles.findIndex(title=>title.id===el.dataset.id);
+ if(index>=0)await withWorking(()=>saveLibraryOrder([...titles.splice(index,1),...titles]));
+ break;
+}
+case 'save-library-order':await withWorking(()=>saveLibraryOrder(libraryOrderDraft));break;
+case 'sort':sort=el.dataset.value;if(filter==='recent')filter='all';modal.close();render();break;
 case 'detail-tab':if(route.section!==el.dataset.value)selectDetailTab(el.dataset.value);break;
 case 'detail-image-filter':if(route.imageFilter!==el.dataset.value){route.imageFilter=el.dataset.value;selectDetailTab('images')}break;
 case 'retry-detail-images':libraryArtwork.delete(route.id);selectDetailTab('images');break;
@@ -499,7 +761,7 @@ case 'server-home':historyStack=[];route={view:'server',tab:'Server'};render();b
 case 'library-home':historyStack=[];route={view:'library',tab:route.tab};render();break;
 case 'toggle-server':await withWorking(async()=>{await api(native?'/native/server':'/api/admin/server',{start:!state.server.running});if(!native){showToast('Server stopped. Restart it on the phone.');return}await new Promise(r=>setTimeout(r,450));await refresh(false);if(route.view==='connect')await loadCode();render(true)});break;
 case 'copy-address':if(!state.server.address)throw Error('Connect this phone to a local network first.');await copy('http://'+state.server.address+':'+state.server.port);break;
-case 'watch':if(native)await api('/native/watch',{});else location.href='/watch';break;
+case 'watch':if(modal.open)modal.close();if(native)await api('/native/watch',{});else location.href='/watch';break;
 case 'security':go('security',{tab:'Settings'});break;
 case 'reveal-password':if(!secrets)secrets=await api('/api/admin/security');reveal=!reveal;render(true);break;
 case 'copy-password':if(!secrets)secrets=await api('/api/admin/security');await copy(secrets.adminPassword);break;

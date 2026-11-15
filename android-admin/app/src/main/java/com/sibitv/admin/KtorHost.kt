@@ -9,6 +9,7 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import java.io.ByteArrayOutputStream
 
 /** Ktor owns HTTP transport; blocking SAF reads run on the IO dispatcher. */
@@ -38,7 +39,25 @@ internal class KtorHost(private val routes: MediaServer) {
                         response.headers.forEach { (name, value) -> call.response.headers.append(name, value) }
                         val type = ContentType.parse(response.mime)
                         val status = HttpStatusCode.fromValue(response.status.code)
-                        if (call.request.httpMethod == HttpMethod.Head) {
+                        if (request.uri == "/api/v1/library-events" && status == HttpStatusCode.OK) {
+                            call.respondTextWriter(ContentType.parse("text/event-stream"), status) {
+                                val revision = Library.revision()
+                                var last = -1L
+                                while (currentCoroutineContext().isActive) {
+                                    val next = withTimeoutOrNull(15_000) { revision.first { it != last } }
+                                    val authorized = withContext(Dispatchers.IO) { routes.serve(request) }
+                                    authorized.input.close()
+                                    if (authorized.status.code != 200) break
+                                    if (next == null) {
+                                        write(": heartbeat\n\n")
+                                    } else {
+                                        last = next
+                                        write("data: $next\n\n")
+                                    }
+                                    flush()
+                                }
+                            }
+                        } else if (call.request.httpMethod == HttpMethod.Head) {
                             call.respond(object : OutgoingContent.NoContent() {
                                 override val status = status
                                 override val contentType = type

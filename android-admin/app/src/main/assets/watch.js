@@ -116,7 +116,7 @@ function player(){const t=current(),f=currentFile();if(!t||!f)return empty('File
 function measureCastNames(){root.querySelectorAll('.cast-person').forEach(person=>{const width=person.querySelector('strong')?.clientWidth||0;if(!width)return;person.querySelectorAll('.cast-name,.cast-role').forEach(label=>{const travel=Math.max(0,label.scrollWidth-width);label.dataset.overflow=String(travel>1);label.style.setProperty('--cast-travel',-travel+'px');label.style.setProperty('--cast-duration',Math.max(4,travel/35+2)+'s')})})}
 window.addEventListener('resize',measureCastNames);document.fonts?.ready.then(measureCastNames);
 function enhance(scope=root){requestAnimationFrame(measureCastNames);window.SibiUI?.enhanceForms();window.SibiUI?.enhancePINs();window.SibiUI?.enhanceSelects();window.SibiUI?.enhancePlayers();window.lucide?.createIcons();scope.querySelectorAll('img[data-fallbacks]').forEach(img=>{img.onerror=()=>{const next=JSON.parse(img.dataset.fallbacks||'[]');if(next.length){img.src=next.shift();img.dataset.fallbacks=JSON.stringify(next)}else{img.hidden=true;const holder=img.closest('.cast-photo,.poster');if(holder&&!holder.querySelector('svg,i[data-lucide]')){holder.insertAdjacentHTML('beforeend',icon(holder.classList.contains('cast-photo')?'user-round':'film'));window.lucide?.createIcons()}}}})}
-function render(){document.body.dataset.view=route.view;const views={home, movies:collection,series:collection,continue:continueView,search,detail:details,player,offline};root.innerHTML=route.view==='login'?login():route.view==='player'?player():`${nav()}<div class="watch-main">${(views[route.view]||home)()}</div>${route.view==='detail'?'':bottomNav()}`;enhance();if(route.view==='player')bindPlayer();showConnection()}
+function render(){if(window.SibiTV&&libraryDirty)queueTvLibraryRefresh();document.body.dataset.view=route.view;const views={home, movies:collection,series:collection,continue:continueView,search,detail:details,player,offline};root.innerHTML=route.view==='login'?login():route.view==='player'?player():`${nav()}<div class="watch-main">${(views[route.view]||home)()}</div>${route.view==='detail'?'':bottomNav()}`;enhance();if(route.view==='player')bindPlayer();showConnection()}
 function routeHash(){return '#'+new URLSearchParams(Object.entries(route).filter(([,v])=>v!=null&&v!=='')).toString()}
 function parseHash(){const data=Object.fromEntries(new URLSearchParams(location.hash.slice(1)));return ['home','movies','series','continue','search','detail'].includes(data.view)?data:{view:'home'}}
 function rememberFocus(){const el=document.activeElement?.closest('[data-action]');viewFocus.set(routeHash(),{action:el?.dataset.action,id:el?.dataset.id,y:scrollY})}
@@ -149,7 +149,73 @@ function offerNext(){cancelNext();const t=current(),f=currentFile();if(t?.type!=
 function showConnection(){if(native)return;let banner=document.querySelector('#phone-connection');if(!banner){banner=document.createElement('div');banner.id='phone-connection';banner.className='phone-connection';banner.setAttribute('role','status');root.append(banner)}banner.hidden=connected||route.view==='login';if(!connected&&route.view!=='login'&&!banner.firstChild){banner.innerHTML=`${icon('wifi-off')}<span>Phone disconnected<small>Reconnecting automatically. Keep the phone on the same Wi-Fi.</small></span><button ${act('retry-connection')}>Retry now</button>`;window.lucide?.createIcons()}const status=document.querySelector('.watch-connection');if(status)status.innerHTML=`<i class="${connected?'':'offline'}"></i>${connected?'Connected':'Reconnecting…'}`}
 function scheduleProbe(ms=8000){clearTimeout(reconnectTimer);if(!native)reconnectTimer=setTimeout(probeConnection,ms)}
 async function flushProgress(){for(const [id,data] of Object.entries(queuedProgress)){try{await api('/api/v1/playback/'+encodeURIComponent(id),data);if(queuedProgress[id]===data)delete queuedProgress[id]}catch(e){if(/Unknown file/.test(e.message)){delete queuedProgress[id]}else throw e}}writeLocal('sibi-progress-queue-v1',queuedProgress)}
-async function probeConnection(){if(native||probeBusy||route.view==='login'){scheduleProbe();return}if(document.hidden){scheduleProbe();return}probeBusy=true;const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),4000),wasConnected=connected;try{const response=await fetch('/health',{signal:abort.signal,cache:'no-store'});if(!response.ok)throw Error('Offline');connected=true;reconnectAttempt=0;await flushProgress();if(route.view==='offline')await load(true);if(!wasConnected){toast('Phone reconnected');const v=document.querySelector('#watch-video');if(v?.error)retryVideo()}}catch{connected=false;reconnectAttempt++;cancelNext()}finally{clearTimeout(timer);probeBusy=false;showConnection();scheduleProbe(connected?8000:Math.min(30000,2000*2**Math.min(reconnectAttempt,4)))}}
+let libraryStreamOpen=false,libraryDirty=true,libraryRefreshTimer,libraryRefreshing=false;
+function queueTvLibraryRefresh(){
+ clearTimeout(libraryRefreshTimer);
+ libraryRefreshTimer=setTimeout(()=>refreshTvLibrary().catch(()=>{}),180);
+}
+async function listenForLibraryChanges(){
+ if(!window.SibiTV||typeof ReadableStream==='undefined')return;
+ const controller=new AbortController();
+ let timeout,reader;
+ const armTimeout=()=>{
+  clearTimeout(timeout);
+  timeout=setTimeout(()=>controller.abort(),25000);
+ };
+ try{
+  armTimeout();
+  const response=await fetch('/api/v1/library-events',{signal:controller.signal,cache:'no-store'});
+  if(response.status===404||!response.body?.getReader)return;
+  if(!response.ok)throw Error('Library events unavailable');
+  reader=response.body.getReader();
+  const decoder=new TextDecoder();
+  let buffer='';
+  while(true){
+   const {value,done}=await reader.read();
+   if(done)break;
+   armTimeout();
+   buffer+=decoder.decode(value,{stream:true});
+   let end;
+   while((end=buffer.indexOf('\n\n'))!==-1){
+    const event=buffer.slice(0,end);
+    buffer=buffer.slice(end+2);
+    if(!/^data: \d+$/.test(event))continue;
+    libraryStreamOpen=true;
+    libraryDirty=true;
+    queueTvLibraryRefresh();
+   }
+   if(buffer.length>8192)throw Error('Invalid library event');
+  }
+ }catch{
+  // The connection probe keeps polling until the stream reconnects.
+ }finally{
+  clearTimeout(timeout);
+  controller.abort();
+  reader?.releaseLock();
+  libraryStreamOpen=false;
+ }
+ setTimeout(listenForLibraryChanges,3000);
+}
+async function refreshTvLibrary(){
+ const currentRoute=route;
+ if(!['home','movies','series','continue'].includes(currentRoute.view))return;
+ const hasOpenMenu=()=>root.querySelector('.connection-menu:not([hidden]),.sibi-options:not([hidden])');
+ if(loading||libraryRefreshing||hasOpenMenu()||!libraryDirty)return;
+ libraryRefreshing=true;
+ libraryDirty=false;
+ let incoming;
+ try{incoming=await api('/api/v1/library');}
+ catch(error){libraryDirty=true;throw error;}
+ finally{libraryRefreshing=false;if(libraryDirty&&libraryStreamOpen&&incoming)queueTvLibraryRefresh();}
+ if(route!==currentRoute||loading||hasOpenMenu()||!Array.isArray(incoming)){libraryDirty=true;return;}
+ if(JSON.stringify(incoming)===JSON.stringify(titles))return;
+ rememberFocus();
+ window.SibiImageCache?.beforeRender(root);
+ titles=incoming;
+ render();
+ restoreFocus();
+}
+async function probeConnection(){if(native||probeBusy||route.view==='login'){scheduleProbe();return}if(document.hidden){scheduleProbe();return}probeBusy=true;const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),4000),wasConnected=connected;try{const response=await fetch('/health',{signal:abort.signal,cache:'no-store'});if(!response.ok)throw Error('Offline');connected=true;reconnectAttempt=0;await flushProgress();if(route.view==='offline')await load(true);else if(window.SibiTV){if(!libraryStreamOpen)libraryDirty=true;await refreshTvLibrary();}if(!wasConnected){toast('Phone reconnected');const v=document.querySelector('#watch-video');if(v?.error)retryVideo()}}catch{connected=false;reconnectAttempt++;cancelNext()}finally{clearTimeout(timer);probeBusy=false;showConnection();scheduleProbe(connected?8000:Math.min(30000,2000*2**Math.min(reconnectAttempt,4)))}}
 function retryVideo(){const video=document.querySelector('#watch-video'),f=currentFile();if(!video||!f)return;const time=Number.isFinite(video.currentTime)?video.currentTime:Math.max(0,f.position/1000);video.addEventListener('loadedmetadata',()=>{video.currentTime=Math.min(time,Math.max(0,video.duration-.1));video.play().catch(()=>{})},{once:true});document.querySelector('#player-error').hidden=true;video.load()}
 function bindPlayer(){const video=document.querySelector('#watch-video'),frame=video.closest('.sibi-video-frame'),cinema=document.querySelector('.watch-cinema'),epoch=++playerEpoch;saveAt=0;subtitleDelay=window.SibiPlayback.delay(readLocal('sibi-subtitle-delays-v1',{})[currentFile().id]);applySubtitleStyle();activeSubtitle='';subtitleLoading='';subtitleProblem='';embeddedTracks=[];embeddedError='';embeddedLoading=false;frame.prepend(cinema.querySelector('.watch-player-top'));['player-menu','player-buffer','player-error','next-episode'].forEach(name=>{const el=cinema.querySelector('.'+name);if(el)frame.append(el)});frame.querySelector('.player-buffer').hidden=false;
  const hideBuffer=()=>{frame.querySelector('.player-buffer').hidden=true};
@@ -258,3 +324,4 @@ window.addEventListener('pagehide',()=>{const v=document.querySelector('#watch-v
 window.addEventListener('online',()=>{scheduleProbe(0)});window.addEventListener('offline',()=>{if(!native){connected=false;cancelNext();showConnection();scheduleProbe(1000)}});
 scheduleProbe(1000);
 load();
+listenForLibraryChanges();

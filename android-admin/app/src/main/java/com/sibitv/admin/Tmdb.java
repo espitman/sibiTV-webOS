@@ -36,8 +36,11 @@ final class Tmdb {
     JSONObject preview(int id, String type) throws Exception {
         if (id < 1 || !("MOVIE".equals(type) || "SERIES".equals(type)))
             throw new IllegalArgumentException("Invalid TMDB title");
-        return request(("MOVIE".equals(type) ? "/movie/" : "/tv/") + id,
-                "&append_to_response=credits,images");
+        boolean series = "SERIES".equals(type);
+        JSONObject details = request((series ? "/tv/" : "/movie/") + id,
+                series ? "&append_to_response=aggregate_credits,images" : "&append_to_response=credits,images");
+        if (series) details.put("credits", normalizeSeriesCredits(details.getJSONObject("aggregate_credits")));
+        return details;
     }
 
     JSONObject search(String query,String type,int page) throws Exception {
@@ -72,9 +75,44 @@ final class Tmdb {
         for(String key:new String[]{"genres","seasons"})o.put(key,raw.optJSONArray(key)==null?new JSONArray():raw.getJSONArray(key));
         JSONObject credits=raw.optJSONObject("credits");o.put("cast",credits==null?new JSONArray():limit(credits.optJSONArray("cast"),40));o.put("crew",credits==null?new JSONArray():limit(credits.optJSONArray("crew"),40));
         o.put("tmdbId",id);o.put("type",type);
-        if (type.equals("SERIES")) loadEpisodes(id, o);
+        if (type.equals("SERIES")) {
+            loadSeriesCredits(id, o);
+            loadEpisodes(id, o);
+        }
         return o;
     }
+    void loadSeriesCredits(int id, JSONObject metadata) throws Exception {
+        JSONObject credits = normalizeSeriesCredits(request("/tv/" + id + "/aggregate_credits", ""));
+        metadata.put("cast", credits.getJSONArray("cast"));
+        metadata.put("crew", credits.getJSONArray("crew"));
+        metadata.put("seriesCreditsComplete", true);
+    }
+
+    private static JSONObject normalizeSeriesCredits(JSONObject source) throws JSONException {
+        JSONObject credits = new JSONObject();
+        for (String group : new String[]{"cast", "crew"}) {
+            boolean cast = group.equals("cast");
+            JSONArray result = new JSONArray();
+            JSONArray people = source.getJSONArray(group);
+            for (int i = 0; i < people.length(); i++) {
+                JSONObject person = people.getJSONObject(i);
+                JSONObject entry = new JSONObject().put("id", person.getInt("id"))
+                    .put("name", person.optString("name"))
+                    .put("profile_path", person.optString("profile_path", ""));
+                JSONArray roles = person.optJSONArray(cast ? "roles" : "jobs");
+                String field = cast ? "character" : "job";
+                java.util.Set<String> labels = new java.util.LinkedHashSet<>();
+                if (roles != null) for (int j = 0; j < roles.length(); j++) {
+                    String label = roles.getJSONObject(j).optString(field);
+                    if (!label.isEmpty()) labels.add(label);
+                }
+                result.put(entry.put(field, android.text.TextUtils.join(" · ", labels)));
+            }
+            credits.put(group, result);
+        }
+        return credits;
+    }
+
     void loadEpisodes(int id, JSONObject metadata) throws Exception {
         JSONArray seasons = metadata.getJSONArray("seasons");
         JSONArray details = new JSONArray();

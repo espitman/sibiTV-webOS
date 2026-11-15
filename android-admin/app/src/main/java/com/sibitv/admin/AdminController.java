@@ -31,7 +31,16 @@ final class AdminController {
                 Tmdb tmdb = new Tmdb(context);
                 for (int i = 0; i < titles.length(); i++) {
                     JSONObject title = titles.getJSONObject(i);
-                    if (!"SERIES".equals(title.optString("type")) || title.optBoolean("episodeCatalogComplete")) continue;
+                    if (!"SERIES".equals(title.optString("type"))) continue;
+                    if (!title.optBoolean("seriesCreditsComplete")) {
+                        try {
+                            tmdb.loadSeriesCredits(title.getInt("tmdbId"), title);
+                            library.saveSeriesCredits(title.getString("id"), title);
+                        } catch (Exception ex) {
+                            android.util.Log.w("SibiTV", "Series credits sync failed for " + title.optString("id"));
+                        }
+                    }
+                    if (title.optBoolean("episodeCatalogComplete")) continue;
                     try {
                         int id = title.getInt("tmdbId");
                         JSONObject catalog = title.optJSONArray("seasons") == null ? tmdb.title(id, "SERIES") : title;
@@ -156,6 +165,14 @@ final class AdminController {
     JSONObject handle(String method,String path,JSONObject input) throws Exception {
         if(path.equals("/api/admin/status"))return status();
         if(path.equals("/api/admin/state"))return state();
+        if (path.equals("/api/admin/title-watched") && method.equals("POST")) {
+            library.setTitleWatched(input.getString("id"), input.getBoolean("watched"));
+            return new JSONObject().put("titles", library.titles());
+        }
+        if (path.equals("/api/admin/title-order") && method.equals("POST")) {
+            library.saveTitleOrder(input.getString("type"), input.getJSONArray("ids"));
+            return new JSONObject().put("titles", library.titles());
+        }
         if(path.equals("/api/admin/workflow"))return workflow();
         if (path.equals("/api/admin/tmdb/preview") && method.equals("POST"))
             return new Tmdb(context).preview(input.getInt("tmdbId"), input.getString("type"));

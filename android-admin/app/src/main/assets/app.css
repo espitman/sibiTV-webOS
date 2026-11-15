@@ -151,3 +151,34 @@ dialog:has(> .detail-lightbox){position:fixed;inset:0;margin:0;width:100%;height
 .library-status-card .topmargin{margin-top:12px}
 
 .poster img,.detail-gallery-photo.portrait img{object-fit:cover}
+#library-grid .media-card{-webkit-touch-callout:none;user-select:none}
+.title-order-menu{position:fixed;z-index:30;padding:4px;background:#222226;border:1px solid #38383f;border-radius:10px;box-shadow:0 6px 22px #0008}
+.title-order-menu button{display:flex;align-items:center;gap:9px;padding:0 12px;min-height:44px;color:inherit;background:transparent;white-space:nowrap}
+.title-order-menu svg{width:16px;height:16px}
+.title-order-menu button{width:100%;text-align:start}
+.title-order-menu button:last-child{border-top:1px solid #38383f;border-radius:0}
+.title-order-menu button:disabled{opacity:.45}
+.viewing-status{display:block;margin-top:5px;color:#a5a5b0;font-size:11px}
+.viewing-status.complete{color:#72d4a1}
+.viewing-status.in-progress{color:#ffcd43}
+.library-card-art{position:relative}
+.library-card-art .viewing-status{position:absolute;inset:auto 0 0;margin:0;padding:6px 8px;background:#09090bdc;border-radius:0 0 10px 10px;line-height:1.3}
+.title-order-backdrop{position:fixed;inset:0;z-index:29;background:#0005;touch-action:none}
+.poster-watch-progress{position:absolute;inset:auto 0 0;width:100%;height:3px;border:0;appearance:none;background:#0009}
+.poster-watch-progress::-webkit-progress-bar{background:#0009}
+.poster-watch-progress::-webkit-progress-value{background:#ffcd43}
+.poster-watch-progress::-moz-progress-bar{background:#ffcd43}
+.poster-watched{position:absolute;top:7px;left:7px;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#54c985;color:#102318;font-size:14px;font-weight:800;line-height:1}
+.grid-order-selected .library-card-art{outline:2px solid #ffcd43;border-radius:10px}
+#library-grid{position:relative}
+.grid-order-selected{opacity:.28}
+.grid-order-ghost{position:fixed;top:0;left:0;z-index:40;pointer-events:none;will-change:transform;box-shadow:0 8px 28px #0009;border-radius:10px}
+
+.grid-orderable .library-card-art{touch-action:none;cursor:grab}
+.grid-orderable .library-card-art img{-webkit-user-drag:none}
+.library-options-backdrop{background:transparent}
+.library-options-menu button:last-child{border-top:0}
+.library-options-menu{overflow:auto;max-width:calc(100vw - 16px)}
+.library-options-menu .menulist{margin:0}
+
+.library-options-menu .menulist > button:last-child{border-bottom:0}
