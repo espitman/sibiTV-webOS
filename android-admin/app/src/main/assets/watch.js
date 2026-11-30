@@ -276,7 +276,22 @@ document.addEventListener('click',async event=>{if(!event.target.closest('.conne
  case 'version':selectedVersion=id;render();document.querySelector('#available-files')?.scrollIntoView({block:'nearest'});document.querySelector('.version-row.selected')?.focus({preventScroll:true});break;
  case 'all-files':document.querySelector('#available-files')?.scrollIntoView({behavior:'smooth',block:'center'});document.querySelector('.version-row')?.focus({preventScroll:true});break;
  case 'episode-versions':{const files=ordered(current()).filter(f=>Number(f.season)===Number(route.season??ordered(current())[0]?.season)&&Number(f.episode)===Number(id));el.closest('.episode-line')?.insertAdjacentHTML('beforeend',`<div class="episode-file-choices">${files.map(f=>btn(f.filename,'play',f.id,true,'play')).join('')}</div>`);enhance();break;}
- case 'genre':route.genre=id;render();break;
+ case 'genre':{
+  if((route.genre||'All')===id)break;
+  route.genre=id;
+  const toolbar=el.closest('.collection-toolbar');
+  const template=document.createElement('template');
+  template.innerHTML=collection();
+  toolbar.nextElementSibling.replaceWith(template.content.querySelector('.collection-toolbar').nextElementSibling);
+  for(const chip of toolbar.querySelectorAll('.watch-chips button')){
+   const selected=chip===el;
+   chip.classList.toggle('active',selected);
+   chip.setAttribute('aria-pressed',String(selected));
+  }
+  el.focus({preventScroll:true});
+  enhance();
+  break;
+ }
  case 'continue-type':route.type=id;render();break;
  case 'search-type':route.type=id;render();document.querySelector('#watch-search')?.focus();break;
  case 'clear-search':route.query='';document.querySelector('#watch-search').value='';updateSearch();document.querySelector('#watch-search').focus();break;

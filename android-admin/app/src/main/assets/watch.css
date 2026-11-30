@@ -84,3 +84,5 @@
 .watch-app .watch-button:disabled{opacity:.45;cursor:default}
 .watch-app .episode-row[aria-disabled=true]{cursor:default}
 .watch-app .episode-row[aria-disabled=true] .episode-play{opacity:.35}
+
+.watch-app .watch-chips button.active:focus{outline:2px solid #171717;outline-offset:-4px}
