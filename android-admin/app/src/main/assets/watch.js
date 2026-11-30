@@ -326,7 +326,7 @@ function focusWatchTarget(target){
  const bottom=window.innerHeight-8;
  const card=target.getBoundingClientRect();
  const offset=card.top<top||card.height>bottom-top?card.top-top:Math.max(0,card.bottom-bottom);
- if(offset)window.scrollBy({top:offset,behavior});
+ window.scrollTo({top:window.scrollY+offset,behavior:offset?behavior:'instant'});
  if(rail){
   const bounds=rail.getBoundingClientRect();
   const shift=card.left<bounds.left?card.left-bounds.left:Math.max(0,card.right-bounds.right);
@@ -371,10 +371,19 @@ document.addEventListener('keydown',e=>{
    return;
   }
  }
- // The sticky header can appear closer than an off-screen row above the focused card.
+ // A row above the viewport is still the next row; the toolbar follows the first row.
  const grid=window.SibiTV&&dy<0&&cur.matches('.watch-card')?cur.closest('.watch-grid,.continue-grid'):null;
- const above=grid&&list.some(el=>el.matches('.watch-card')&&grid.contains(el)&&el.getBoundingClientRect().bottom<=r.top+1);
- const next=list.filter(el=>el!==cur&&(!above||!el.closest('.watch-header'))).map(el=>{const t=el.getBoundingClientRect(),x=t.x+t.width/2-cx,y=t.y+t.height/2-cy;return {el,along:dx?x*dx:y*dy,cross:Math.abs(dx?y:x)}}).filter(t=>t.along>1).sort((a,b)=>(a.along+a.cross*3)-(b.along+b.cross*3))[0];if(next){e.preventDefault();if(window.SibiTV&&next.el.closest('.watch-header'))tvHeaderFocus(root.querySelector('.watch-desktop-nav [aria-current=page]')||next.el);else focusWatchTarget(next.el)}
+ const cardsAbove=grid?list.filter(el=>el.matches('.watch-card')&&grid.contains(el)&&el.getBoundingClientRect().bottom<=r.top+1):[];
+ if(grid&&!cardsAbove.length){
+  const chip=root.querySelector('.watch-chips [aria-pressed="true"]');
+  const target=chip||root.querySelector('.watch-desktop-nav [aria-current=page]');
+  if(target){
+   tvHeaderFocus(target);
+   if(chip)chip.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+   return;
+  }
+ }
+ const next=(cardsAbove.length?cardsAbove:list.filter(el=>el!==cur)).map(el=>{const t=el.getBoundingClientRect(),x=t.x+t.width/2-cx,y=t.y+t.height/2-cy;return {el,along:dx?x*dx:y*dy,cross:Math.abs(dx?y:x)}}).filter(t=>t.along>1).sort((a,b)=>(a.along+a.cross*3)-(b.along+b.cross*3))[0];if(next){e.preventDefault();if(window.SibiTV&&next.el.closest('.watch-header'))tvHeaderFocus(root.querySelector('.watch-desktop-nav [aria-current=page]')||next.el);else focusWatchTarget(next.el)}
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden){savePlayback(true);cancelNext()}});
 window.addEventListener('pagehide',()=>{const v=document.querySelector('#watch-video'),f=currentFile();if(!native&&v&&f&&Number.isFinite(v.duration)&&v.duration>0)navigator.sendBeacon?.('/api/v1/playback/'+encodeURIComponent(f.id),JSON.stringify({position:Math.round(v.currentTime*1000),duration:Math.round(v.duration*1000),watched:!!f.watched||v.ended||v.currentTime/v.duration>=.95}))});
