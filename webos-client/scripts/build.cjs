@@ -1,6 +1,6 @@
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
 const root=path.resolve(__dirname,'..'),source=path.resolve(root,'../android-admin/app/src/main/assets'),dist=path.join(root,'dist');fs.rmSync(dist,{recursive:true,force:true});fs.mkdirSync(dist,{recursive:true});
-const names=['app.css','watch.css','watch.js','ui.js','lucide.js','subtitles.js','playback.js','fonts/Vazirmatn.ttf','fonts/OFL.txt'];const manifest={version:'0.2.22',shared:{}};
+const names=['app.css','watch.css','watch.js','ui.js','lucide.js','subtitles.js','playback.js','fonts/Vazirmatn.ttf','fonts/OFL.txt'];const manifest={version:'0.2.23',shared:{}};
 for(const name of names){const input=fs.readFileSync(path.join(source,name));manifest.shared[name]=crypto.createHash('sha256').update(input).digest('hex');fs.mkdirSync(path.dirname(path.join(dist,name)),{recursive:true});let output=input;
  if(name.endsWith('.css'))output=Buffer.from(input.toString().replaceAll('dvh','vh').replaceAll("url('/fonts/","url('./fonts/").replaceAll('.player-menu:has(.subtitle-style-preview)', '.player-menu[data-menu=appearance]').replaceAll('.player-menu:has(.subtitle-delay)','.player-menu[data-menu=subtitles]'));
  if(name==='subtitles.js')output=Buffer.from(input.toString().replace('img.src=cue.image','img.src=window.SibiTV.mediaUrl(cue.image)'));

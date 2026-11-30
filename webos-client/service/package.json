@@ -1,6 +1,6 @@
 {
   "name": "com.sibitv.watch.discovery",
-  "version": "0.2.22",
+  "version": "0.2.23",
   "description": "Find SibiTV phones through local DNS-SD, with bounded sockets and no credentials",
   "main": "discovery-service.js",
   "private": true

@@ -360,6 +360,17 @@ document.addEventListener('keydown',e=>{
  if(focusScope.matches('.player-menu')){menuArrow(e,focusScope,list);return}
  e.preventDefault();const cur=document.activeElement;if(!list.includes(cur)){e.preventDefault();list[0]?.focus();return}
  const r=cur.getBoundingClientRect(),cx=r.x+r.width/2,cy=r.y+r.height/2,dx=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0,dy=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0;
+ if(window.SibiTV&&dx&&cur.matches('.watch-card,.continue-card')){
+  const row=cur.closest('.watch-grid,.continue-grid,.poster-rail,.continue-rail');
+  if(row){
+   const nextCard=list.filter(el=>row.contains(el)&&el.matches('.watch-card,.continue-card'))
+    .map(el=>({el,bounds:el.getBoundingClientRect()}))
+    .filter(({bounds})=>Math.abs(bounds.top-r.top)<2&&(bounds.left-r.left)*dx>1)
+    .sort((a,b)=>(a.bounds.left-b.bounds.left)*dx)[0];
+   if(nextCard)focusWatchTarget(nextCard.el);
+   return;
+  }
+ }
  // The sticky header can appear closer than an off-screen row above the focused card.
  const grid=window.SibiTV&&dy<0&&cur.matches('.watch-card')?cur.closest('.watch-grid,.continue-grid'):null;
  const above=grid&&list.some(el=>el.matches('.watch-card')&&grid.contains(el)&&el.getBoundingClientRect().bottom<=r.top+1);
