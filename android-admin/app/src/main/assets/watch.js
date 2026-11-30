@@ -327,8 +327,8 @@ document.addEventListener('focusout',event=>{if(event.target===editingRange)exit
 function menuArrow(event,panel,list){const current=document.activeElement;event.preventDefault();if(!list.length)return;const rowFor=el=>el.closest('[data-focus-row],.subtitle-swatches,.subtitle-edge-options,.speed-options')||el,rows=[...new Set(list.map(rowFor))],row=rowFor(current),members=list.filter(el=>rowFor(el)===row);let target;if(event.key==='ArrowDown'||event.key==='ArrowUp'){const index=rows.indexOf(row),next=rows[Math.max(0,Math.min(rows.length-1,index+(event.key==='ArrowDown'?1:-1)))];const options=list.filter(el=>rowFor(el)===next);target=options.find(el=>el.getAttribute('aria-pressed')==='true'||el.getAttribute('aria-selected')==='true')||options[0]}else{const index=members.indexOf(current);target=members[Math.max(0,Math.min(members.length-1,index+(event.key==='ArrowRight'?1:-1)))]}if(target){target.focus();target.scrollIntoView({block:'nearest',inline:'nearest'})}}
 // Keep TV header navigation in a single visible row.
 function tvHeaderFocus(target){window.scrollTo({top:0,left:0,behavior:'instant'});target?.focus({preventScroll:true})}
-function focusWatchTarget(target){
- if(!window.SibiTV||!target.matches('.watch-card')){
+function focusWatchTarget(target,{keepRailPosition=false}={}){
+ if(!window.SibiTV||(!keepRailPosition&&!target.matches('.watch-card,.watch-section-heading button'))){
   target.focus();
   target.scrollIntoView({block:'nearest',inline:'nearest'});
   return;
@@ -342,13 +342,22 @@ function focusWatchTarget(target){
  const card=target.getBoundingClientRect();
  const offset=card.top<top||card.height>bottom-top?card.top-top:Math.max(0,card.bottom-bottom);
  window.scrollTo({top:window.scrollY+offset,behavior:offset?behavior:'instant'});
- if(rail){
+ if(rail&&!keepRailPosition){
   const bounds=rail.getBoundingClientRect();
   const shift=card.left<bounds.left?card.left-bounds.left:Math.max(0,card.right-bounds.right);
   if(shift)rail.scrollBy({left:shift,behavior});
  }
 }
-function tvHeaderArrow(event,focused){if(!window.SibiTV||route.view==='player'||menu||document.querySelector('.connection-menu:not([hidden]),.sibi-options:not([hidden])'))return false;const header=root.querySelector('.watch-header');if(!header)return false;const tabs=[...header.querySelectorAll('.watch-desktop-nav button,.watch-header-tools>.watch-icon,.connection-trigger')].filter(el=>!el.disabled&&el.getClientRects().length);const active=header.querySelector('.watch-desktop-nav [aria-current=page]')||tabs[0];if(header.contains(focused)){if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();const index=tabs.indexOf(focused),next=index<0?0:Math.max(0,Math.min(tabs.length-1,index+(event.key==='ArrowRight'?1:-1)));tvHeaderFocus(tabs[next]);return true}if(event.key==='ArrowUp'){event.preventDefault();tvHeaderFocus(focused);return true}if(event.key==='ArrowDown'){const target=root.querySelector('.hero-buttons button,.watch-grid button,.continue-grid button,.episode-row,.watch-main button');if(target){event.preventDefault();focusWatchTarget(target);return true}}}if(route.view==='home'&&event.key==='ArrowUp'){const section=focused.closest('.home-rails .watch-section');if(section){event.preventDefault();const sections=[...root.querySelectorAll('.home-rails .watch-section')],index=sections.indexOf(section),previous=sections[index-1];if(previous){const candidates=[...previous.querySelectorAll('.poster-rail button,.continue-rail button')].filter(el=>!el.disabled);const x=focused.getBoundingClientRect().left;const target=candidates.sort((a,b)=>Math.abs(a.getBoundingClientRect().left-x)-Math.abs(b.getBoundingClientRect().left-x))[0];if(target){focusWatchTarget(target)}}else tvHeaderFocus(active);return true}}return false}
+function tvHeaderArrow(event,focused){if(!window.SibiTV||route.view==='player'||menu||document.querySelector('.connection-menu:not([hidden]),.sibi-options:not([hidden])'))return false;const header=root.querySelector('.watch-header');if(!header)return false;const tabs=[...header.querySelectorAll('.watch-desktop-nav button,.watch-header-tools>.watch-icon,.connection-trigger')].filter(el=>!el.disabled&&el.getClientRects().length);const active=header.querySelector('.watch-desktop-nav [aria-current=page]')||tabs[0];if(header.contains(focused)){if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();const index=tabs.indexOf(focused),next=index<0?0:Math.max(0,Math.min(tabs.length-1,index+(event.key==='ArrowRight'?1:-1)));tvHeaderFocus(tabs[next]);return true}if(event.key==='ArrowUp'){event.preventDefault();tvHeaderFocus(focused);return true}if(event.key==='ArrowDown'){const target=root.querySelector('.hero-buttons button,.watch-grid button,.continue-grid button,.episode-row,.watch-main button');if(target){event.preventDefault();focusWatchTarget(target);return true}}}if(route.view==='home'&&event.key==='ArrowUp'){const section=focused.closest('.home-rails .watch-section');if(section){event.preventDefault();const viewAll=section.querySelector('.watch-section-heading button[data-action="nav"]:not(:disabled)');if(viewAll&&focused.closest('.poster-rail,.continue-rail')){focusWatchTarget(viewAll);return true}const sections=[...root.querySelectorAll('.home-rails .watch-section')],index=sections.indexOf(section),previous=sections[index-1];if(previous){if(focused===viewAll){
+ const rail=previous.querySelector('.poster-rail,.continue-rail');
+ if(rail){
+  const bounds=rail.getBoundingClientRect();
+  const items=[...rail.querySelectorAll('.watch-card:not(:disabled),.continue-card:not(:disabled)')].map(el=>({el,rect:el.getBoundingClientRect()}));
+  const visible=items.filter(({rect})=>rect.left>=bounds.left-1&&rect.right<=bounds.right+1);
+  const target=(visible.length?visible:items.filter(({rect})=>rect.right>bounds.left&&rect.left<bounds.right)).at(-1)?.el;
+  if(target){focusWatchTarget(target,{keepRailPosition:true});return true}
+ }
+}const candidates=[...previous.querySelectorAll('.poster-rail button,.continue-rail button')].filter(el=>!el.disabled);const x=focused.getBoundingClientRect().left;const target=candidates.sort((a,b)=>Math.abs(a.getBoundingClientRect().left-x)-Math.abs(b.getBoundingClientRect().left-x))[0];if(target){focusWatchTarget(target)}}else tvHeaderFocus(active);return true}}return false}
 document.addEventListener('focusin',event=>{if(window.SibiTV&&event.target.closest('.watch-header')&&!event.target.closest('.connection-menu'))window.scrollTo({top:0,left:0,behavior:'instant'})});
 // Keep every remote interaction in the product's own focus system.
 document.addEventListener('keydown',e=>{
