@@ -24,3 +24,15 @@
 .tv-page-transition{position:fixed;inset:0;z-index:95;overflow:hidden;background:#09090b;pointer-events:auto}.tv-page-transition>div{width:100%}
 
 .tv-page-transition{opacity:1;transition:opacity 220ms ease-in-out}.tv-page-transition.is-leaving{opacity:0}@media(prefers-reduced-motion:reduce){.tv-page-transition{transition:none}}
+
+.watch-app .watch-header button.watch-brand,
+.watch-app .watch-section-heading button[data-action="nav"] {
+ border-radius: 999px;
+ padding: 6px 12px;
+}
+.watch-app .watch-header button.watch-brand:focus-visible,
+.watch-app .watch-section-heading button[data-action="nav"]:focus-visible {
+ outline: none;
+ color: var(--gold);
+ background: #ffc10724;
+}
