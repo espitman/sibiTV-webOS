@@ -5,7 +5,15 @@ let selectionScanId=null,flowEpoch=0;
 let tmdbSearch={query:'',type:'ALL',page:0,totalPages:0,results:[],loading:false,error:''},tmdbEpoch=0;
 const reviewIdentity=w=>w.scanId||JSON.stringify([w.folderUri,(w.files||[]).map(f=>f.uri||f.name)]);
 function clearScanSelection(){selectedFiles=new Set();selectionScanId=null;delete route.reviewFiles;delete route.reviewScanId;clearTimeout(flowPoll);flowEpoch++;}
-try{const saved=JSON.parse(localStorage.getItem('sibitv-route')||'null');if(saved&&typeof saved.view==='string'&&['Movies','Series','TMDB','Server','Settings'].includes(saved.tab))route=saved;if(route.view==='tmdb-preview')route={view:'tmdb',tab:'TMDB'};}catch{}
+try{
+ const resumeRoute=!native||sessionStorage.getItem('sibitv-admin-started')==='1';
+ if(resumeRoute){
+  const saved=JSON.parse(localStorage.getItem('sibitv-route')||'null');
+  if(saved&&typeof saved.view==='string'&&['Movies','Series','TMDB','Server','Settings'].includes(saved.tab))route=saved;
+  if(route.view==='tmdb-preview')route={view:'tmdb',tab:'TMDB'};
+ }
+ if(native)sessionStorage.setItem('sibitv-admin-started','1');
+}catch{}
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ic=n=>`<i data-lucide="${n}" aria-hidden="true"></i>`;
 const act=(action,attrs='')=>`data-action="${action}" ${attrs}`;

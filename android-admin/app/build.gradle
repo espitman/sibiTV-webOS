@@ -10,8 +10,8 @@ android {
         applicationId 'com.sibitv.admin'
         minSdk 26
         targetSdk 35
-        versionCode 91
-        versionName '0.7.68'
+        versionCode 92
+        versionName '0.7.69'
         testInstrumentationRunner 'com.sibitv.admin.ServerSmokeInstrumentation'
         def secrets = new Properties()
         if (rootProject.file('local.properties').exists()) rootProject.file('local.properties').withInputStream { secrets.load(it) }
