@@ -12,7 +12,7 @@ final class Library extends SQLiteOpenHelper {
     private static final kotlinx.coroutines.flow.MutableStateFlow<Long> revision =
             kotlinx.coroutines.flow.StateFlowKt.MutableStateFlow(0L);
     static kotlinx.coroutines.flow.StateFlow<Long> revision() { return revision; }
-    private static synchronized void changed() { revision.setValue(revision.getValue() + 1); }
+    static synchronized void changed() { revision.setValue(revision.getValue() + 1); }
     private final Context context;
     Library(Context context) { super(context, "library.db", null, 2); this.context = context.getApplicationContext(); setWriteAheadLoggingEnabled(true); }
     @Override public void onCreate(SQLiteDatabase db) {

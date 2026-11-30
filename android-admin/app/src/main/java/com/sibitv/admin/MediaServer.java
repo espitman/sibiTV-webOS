@@ -144,7 +144,23 @@ final class MediaServer  {
         }
         if ((path.equals("/api/media") || path.equals("/api/v1/library")) && method == Method.GET) {
             AdminController.get(context).syncEpisodeCatalogs();
-            return json(Response.Status.OK, library.titles());
+            String payload = library.titles().toString();
+            Response response;
+            String encodings = s.headers.getOrDefault("accept-encoding", "");
+            if (java.util.Arrays.stream(encodings.split(",")).anyMatch(encoding -> encoding.trim().equalsIgnoreCase("gzip"))) {
+                ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+                try (java.util.zip.GZIPOutputStream gzip = new java.util.zip.GZIPOutputStream(compressed)) {
+                    gzip.write(payload.getBytes(StandardCharsets.UTF_8));
+                }
+                byte[] bytes = compressed.toByteArray();
+                response = newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8",
+                        new ByteArrayInputStream(bytes), bytes.length);
+                response.addHeader("Content-Encoding", "gzip");
+            } else {
+                response = json(Response.Status.OK, payload);
+            }
+            response.addHeader("Vary", "Accept-Encoding");
+            return response;
         }
         if (path.equals("/api/files") && method == Method.GET && isAdmin) return json(Response.Status.OK, library.list());
         if (path.startsWith("/api/titles/") && method == Method.DELETE) {

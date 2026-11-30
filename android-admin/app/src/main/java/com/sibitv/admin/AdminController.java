@@ -88,7 +88,18 @@ final class AdminController {
             JSONArray files=new JSONArray();long size=0;int videos=0,subs=0;
             for(FolderScanner.Entry e:entries){if(!current(g))return;JSONObject f=describe(e);files.put(f);size+=Math.max(0,f.optLong("size"));if(e.subtitle)subs++;else videos++;}
             if(videos==0)throw new IOException("No supported video files found. Choose the movie or series folder.");
-            snapshot.put("files",files).put("totalBytes",size).put("videoCount",videos).put("subtitleCount",subs).put("stage","review").put("busy",false);publish(g,snapshot);
+            snapshot.put("files",files).put("totalBytes",size).put("videoCount",videos).put("subtitleCount",subs);
+            if ("SERIES".equals(snapshot.optString("type"))) {
+                Set<Integer> selected = new LinkedHashSet<>();
+                for (int i = 0; i < files.length(); i++) selected.add(i);
+                synchronized (this) {
+                    if (!current(g)) return;
+                    publish(g, new JSONObject(snapshot.toString()).put("stage", "importing").put("busy", true));
+                }
+                importFiles(g, snapshot, files, selected);
+            } else {
+                publish(g, snapshot.put("stage", "review").put("busy", false));
+            }
         }catch(Exception ex){fail(g,ex);}});return workflow();
     }
     private JSONObject describe(FolderScanner.Entry e) throws Exception {
@@ -102,7 +113,12 @@ final class AdminController {
         JSONObject snapshot=workflow();JSONArray all=snapshot.getJSONArray("files"),indices=input.getJSONArray("selected");Set<Integer> selected=new LinkedHashSet<>();
         for(int i=0;i<indices.length();i++){int index=indices.getInt(i);if(index<0||index>=all.length())throw new IllegalArgumentException("Invalid file selection");selected.add(index);}
         if(selected.isEmpty())throw new IllegalArgumentException("Select at least one video file");boolean video=false;for(int index:selected)if(!all.getJSONObject(index).optBoolean("subtitle"))video=true;if(!video)throw new IllegalArgumentException("Select at least one video file");
-        long g=begin("importing");job=jobs.submit(()->{try{
+        long g = begin("importing");
+        job = jobs.submit(() -> importFiles(g, snapshot, all, selected));
+        return workflow();
+    }
+    private void importFiles(long g, JSONObject snapshot, JSONArray all, Set<Integer> selected) {
+        try {
             JSONObject metadata=snapshot.getJSONObject("metadata");int tmdb=snapshot.getInt("tmdbId");String type=snapshot.getString("type"),parent=type.toLowerCase(Locale.ROOT)+"-"+tmdb;
             Map<Integer,JSONArray> seasons=new LinkedHashMap<>();JSONArray details=metadata.optJSONArray("seasonDetails");if(details!=null)for(int i=0;i<details.length();i++){JSONObject s=details.getJSONObject(i);seasons.put(s.optInt("season_number"),s.optJSONArray("episodes"));}
 
@@ -128,8 +144,9 @@ final class AdminController {
                 if(!current(g))throw new InterruptedIOException("Cancelled");
                 db.getWritableDatabase().setTransactionSuccessful();
             }finally{db.getWritableDatabase().endTransaction();}}finally{db.close();}
+            Library.changed();
             snapshot.remove("metadataOnly");snapshot.put("stage","success").put("busy",false).put("importedId",parent).put("importedCount",selected.size());publish(g,snapshot);
-        }catch(Exception ex){fail(g,ex);}});return workflow();
+        } catch (Exception ex) { fail(g, ex); }
     }
     private JSONObject mediaInfo(Uri uri){JSONObject info=new JSONObject();MediaMetadataRetriever r=new MediaMetadataRetriever();try{r.setDataSource(context,uri);for(String[] field:new String[][]{{"width",String.valueOf(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)},{"height",String.valueOf(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)},{"duration",String.valueOf(MediaMetadataRetriever.METADATA_KEY_DURATION)},{"bitrate",String.valueOf(MediaMetadataRetriever.METADATA_KEY_BITRATE)}}){String value=r.extractMetadata(Integer.parseInt(field[1]));if(value!=null)info.put(field[0],Long.parseLong(value));}}catch(Exception ignored){}finally{try{r.release();}catch(Exception ignored){}}return info;}
     synchronized JSONObject prepareFolder(String id) throws Exception {
