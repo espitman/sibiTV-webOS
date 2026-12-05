@@ -68,7 +68,25 @@ final class AdminController {
         int id=input.getInt("tmdbId");String type=input.getString("type");if(id<1||!Arrays.asList("MOVIE","SERIES").contains(type))throw new IllegalArgumentException("Enter a valid TMDB ID and content type");
         if(flow.optBoolean("busy"))throw new IllegalArgumentException("An operation is already running");
         flow=new JSONObject().put("tmdbId",id).put("type",type);long g=begin("loading");
-        job=jobs.submit(()->{try{JSONObject metadata=new Tmdb(context).title(id,type);new Tmdb(context).cacheImages(metadata,type.toLowerCase(Locale.ROOT)+"-"+id);JSONObject next=new JSONObject().put("metadata",metadata).put("tmdbId",id).put("type",type).put("stage","preview").put("busy",false);publish(g,next);}catch(Exception ex){fail(g,ex);}});return workflow();
+        boolean addDirectly = input.optBoolean("addDirectly");
+        job = jobs.submit(() -> {
+            try {
+                Tmdb tmdb = new Tmdb(context);
+                JSONObject metadata = tmdb.title(id, type);
+                tmdb.cacheImages(metadata, type.toLowerCase(Locale.ROOT) + "-" + id);
+                JSONObject next = new JSONObject().put("metadata", metadata).put("tmdbId", id)
+                        .put("type", type).put("stage", "preview").put("busy", false);
+                synchronized (this) {
+                    if (!current(g)) return;
+                    if (addDirectly) {
+                        persistTitleMetadata(metadata, id, type);
+                        next.put("stage", "folder").put("titleSaved", true);
+                    }
+                    publish(g, next);
+                }
+            } catch (Exception ex) { fail(g, ex); }
+        });
+        return workflow();
     }
     private void clearScanResults() {
         for(String key:new String[]{"files","scanId","totalBytes","videoCount","subtitleCount","processed","total","importedId","importedCount","metadataOnly"})flow.remove(key);
@@ -89,17 +107,13 @@ final class AdminController {
             for(FolderScanner.Entry e:entries){if(!current(g))return;JSONObject f=describe(e);files.put(f);size+=Math.max(0,f.optLong("size"));if(e.subtitle)subs++;else videos++;}
             if(videos==0)throw new IOException("No supported video files found. Choose the movie or series folder.");
             snapshot.put("files",files).put("totalBytes",size).put("videoCount",videos).put("subtitleCount",subs);
-            if ("SERIES".equals(snapshot.optString("type"))) {
-                Set<Integer> selected = new LinkedHashSet<>();
-                for (int i = 0; i < files.length(); i++) selected.add(i);
-                synchronized (this) {
-                    if (!current(g)) return;
-                    publish(g, new JSONObject(snapshot.toString()).put("stage", "importing").put("busy", true));
-                }
-                importFiles(g, snapshot, files, selected);
-            } else {
-                publish(g, snapshot.put("stage", "review").put("busy", false));
+            Set<Integer> selected = new LinkedHashSet<>();
+            for (int i = 0; i < files.length(); i++) selected.add(i);
+            synchronized (this) {
+                if (!current(g)) return;
+                publish(g, new JSONObject(snapshot.toString()).put("stage", "importing").put("busy", true));
             }
+            importFiles(g, snapshot, files, selected);
         }catch(Exception ex){fail(g,ex);}});return workflow();
     }
     private JSONObject describe(FolderScanner.Entry e) throws Exception {
@@ -159,12 +173,21 @@ final class AdminController {
     }
     synchronized JSONObject saveMetadataOnly() throws Exception {
         if(flow.optBoolean("busy"))throw new IllegalArgumentException("An operation is already running");
-        JSONObject metadata=new JSONObject(flow.getJSONObject("metadata").toString());int tmdb=flow.getInt("tmdbId");String type=flow.getString("type"),id=type.toLowerCase(Locale.ROOT)+"-"+tmdb;
-        JSONObject old=library.title(id,true);Uri folder=null;
-        if(old!=null){String previous=old.optString("folderUri");if(!previous.isEmpty())folder=Uri.parse(previous);for(String key:new String[]{"folderName","addedAt"})if(old.has(key))metadata.put(key,old.get(key));}
-        if(!metadata.has("addedAt"))metadata.put("addedAt",System.currentTimeMillis());
-        library.saveTitle(tmdb,type,metadata,folder);
+        JSONObject metadata = new JSONObject(flow.getJSONObject("metadata").toString());
+        String id = persistTitleMetadata(metadata, flow.getInt("tmdbId"), flow.getString("type"));
         flow.put("stage","success").put("busy",false).put("metadataOnly",true).put("importedId",id).put("importedCount",0);saveDraft();return workflow();
+    }
+    private String persistTitleMetadata(JSONObject metadata, int tmdb, String type) throws Exception {
+        String id = type.toLowerCase(Locale.ROOT) + "-" + tmdb;
+        JSONObject old = library.title(id, true);
+        Uri folder = null;
+        if (old != null) {
+            String previous = old.optString("folderUri");
+            if (!previous.isEmpty()) folder = Uri.parse(previous);
+            for (String key : new String[]{"folderName", "addedAt"}) if (old.has(key)) metadata.put(key, old.get(key));
+        }
+        if (!metadata.has("addedAt")) metadata.put("addedAt", System.currentTimeMillis());
+        return library.saveTitle(tmdb, type, metadata, folder);
     }
     synchronized JSONObject saveFolder() throws Exception {
         if(flow.optBoolean("busy"))throw new IllegalArgumentException("An operation is already running");
