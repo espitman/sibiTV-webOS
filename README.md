@@ -1,18 +1,36 @@
 # SibiTV
 
-SibiTV فیلم‌ها و سریال‌های ذخیره‌شده روی گوشی اندروید را از طریق شبکهٔ خانه روی تلویزیون LG پخش می‌کند. کتابخانه را روی گوشی مدیریت می‌کنید و روی تلویزیون با ریموت بین عنوان‌ها می‌گردید، زیرنویس انتخاب می‌کنید و تماشا را از جای قبلی ادامه می‌دهید.
+SibiTV streams movies and TV episodes stored on your Android phone to an LG webOS TV over your home network. Manage your library on the phone, then use the TV remote to browse titles, choose subtitles, and resume playback.
 
-اطلاعات عنوان‌ها و تصاویر از TMDB می‌آیند. فایل‌های فیلم و زیرنویس در پوشهٔ اصلی روی گوشی می‌مانند.
+TMDB provides title information and artwork. Your video and subtitle files stay in their original folders on the phone.
 
-## شروع کار
+## Getting started
 
-1. **روی گوشی** در تب **TMDB** فیلم یا سریال را پیدا کنید و **Add to library** را بزنید. انتخاب پوشه اختیاری است؛ با انتخاب پوشه، اسکن خودکار شروع می‌شود.
-2. **در تب Server** اشتراک‌گذاری را روشن کنید. گوشی و تلویزیون باید از طریق شبکهٔ محلی به هم دسترسی داشته باشند.
-3. **روی تلویزیون** SibiTV را باز کنید، گوشی را انتخاب کنید و **Access PIN** چهاررقمی را وارد کنید. اگر گوشی خودکار پیدا نشد، آدرس نمایش‌داده‌شده در تب **Server** را دستی وارد کنید. پورت پیش‌فرض `8191` است.
+1. **Add a title on Android.** Search in the **TMDB** tab, open a result, and select **Add to library**. Choose a folder to scan it automatically, or link a folder later.
+2. **Turn on sharing.** Open the **Server** tab on the phone. Make sure the phone and TV can reach each other on the local network.
+3. **Connect from the TV.** Open SibiTV, select your phone, and enter the four-digit **Access PIN**. If discovery fails, enter the address shown in the phone's **Server** tab. The default port is `8191`.
 
-## ساخت از سورس
+## Build from source
 
-- **اندروید:** با JDK 17 و Android SDK 35، در پوشهٔ `android-admin` فرمان `./gradlew :app:assembleDebug` را اجرا کنید. حداقل نسخهٔ دستگاه Android 8 است. [راهنمای اندروید](android-admin/README.md)
-- **LG webOS:** پس از نصب Node.js و webOS CLI و فعال‌کردن Developer Mode روی تلویزیون، از ریشهٔ مخزن `npm --prefix webos-client run package` را اجرا کنید. فایل IPK در `webos-client/releases` ساخته می‌شود. [راهنمای نصب تلویزیون](webos-client/README.md)
+### Android
 
-تلویزیون فایل را با پلیر webOS پخش می‌کند. امکان پخش به پشتیبانی مدل تلویزیون از کدک‌های تصویر و صدا بستگی دارد.
+Use JDK 17 and Android SDK 35. The app runs on Android 8 or later.
+
+```sh
+cd android-admin
+./gradlew :app:assembleDebug
+```
+
+The APK is generated in `android-admin/app/build/outputs/apk/debug/`.
+
+### LG webOS
+
+Install Node.js and the webOS CLI, then enable Developer Mode on your TV. From the repository root, run:
+
+```sh
+npm --prefix webos-client run package
+```
+
+The IPK is generated in `webos-client/releases/`. Install it on your configured TV with `ares-install`, then launch `com.sibitv.watch`.
+
+Playback uses the webOS media player. Supported video and audio formats depend on your TV model.
