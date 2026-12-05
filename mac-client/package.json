@@ -1,0 +1,18 @@
+{
+  "name": "sibitv-mac",
+  "productName": "SibiTV",
+  "version": "0.1.4",
+  "private": true,
+  "description": "SibiTV desktop client for macOS",
+  "main": "main.cjs",
+  "scripts": {
+    "build": "node build.cjs",
+    "start": "npm run build && electron .",
+    "package": "npm run build && electron-packager . SibiTV --platform=darwin --out=releases --overwrite --app-bundle-id=com.sibitv.mac --ignore='^/(releases|build\\.cjs|README\\.md)$'"
+  },
+  "engines": { "node": ">=22.12.0" },
+  "devDependencies": {
+    "@electron/packager": "18.4.4",
+    "electron": "43.8.6"
+  }
+}

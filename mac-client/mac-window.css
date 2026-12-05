@@ -1,0 +1,18 @@
+.watch-app { --mac-title-height: 28px; }
+.mac-title-drag {
+    position: sticky;
+    top: 0;
+    height: var(--mac-title-height);
+    z-index: 20;
+    background: #09090b;
+    -webkit-app-region: drag;
+}
+.watch-app .watch-header { top: var(--mac-title-height); }
+.watch-app .watch-cinema { height: calc(100vh - var(--mac-title-height)); }
+.watch-app .tv-connect-scene { min-height: calc(100vh - var(--mac-title-height)); }
+.watch-app.mac-player-fullscreen .mac-title-drag { display: none; }
+.watch-app.mac-player-fullscreen .watch-cinema { height: 100vh; }
+
+/* The outgoing page is positioned relative to the content below the title strip. */
+.watch-app .tv-page-transition { top: var(--mac-title-height); }
+.watch-app .tv-page-transition .watch-header { top: 0; }
