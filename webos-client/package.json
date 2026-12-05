@@ -1,6 +1,6 @@
 {
   "name": "sibitv-webos",
-  "version": "0.2.29",
+  "version": "0.2.30",
   "private": true,
   "description": "SibiTV TV client using the shared Watch interface",
   "scripts": {

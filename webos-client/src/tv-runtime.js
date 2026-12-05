@@ -5,6 +5,19 @@ const root=()=>document.querySelector('#watch-root'),esc=value=>String(value||''
 function persist(){localStorage.setItem(store,JSON.stringify(state))}
 async function request(path,body,token=state.token){const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),7000);try{const response=await nativeFetch(state.origin+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:abort.signal,credentials:'omit',cache:'no-store'});let data;try{data=await response.json()}catch{throw Error('The phone returned an unreadable response.')}if(!response.ok){const error=Error(data.error||(response.status===404?'Update SibiTV Admin on your phone to use the TV app.':'The phone refused the connection.'));error.status=response.status;throw error}return data}finally{clearTimeout(timer)}}
 async function refreshMedia(){media=await request('/api/v1/media-ticket',{});clearTimeout(renewTimer);renewTimer=setTimeout(()=>refreshMedia().catch(()=>{}),60*60*1000)}
+async function recoverMedia(source){
+ const url=new URL(source);
+ if(url.origin!==state.origin||!SibiConnection.mediaPath(url.pathname))return false;
+ if(url.href!==mediaUrl(url.pathname))return true;
+ const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),4000);
+ try{
+  // Use the same query credential as the video element, without a bearer header.
+  const response=await nativeFetch(url.href,{method:'HEAD',credentials:'omit',cache:'no-store',signal:abort.signal});
+  if(response.status!==401)return false;
+  await refreshMedia();
+  return true;
+ }finally{clearTimeout(timer)}
+}
 function mediaUrl(input){if(!input)return input;let url;try{url=new URL(input,state.origin||location.href)}catch{return input}if(['image.tmdb.org','sibitv-tmdb-gateway.sibitv-tmdb-gateway.workers.dev'].includes(url.hostname)&&/^\/t\/p\/(w185|w300|w780|w1280)\/[A-Za-z0-9._-]+\.(jpg|png|webp)$/.test(url.pathname))url=new URL('/artwork/'+url.pathname.slice(5),state.origin);if(url.origin!==state.origin)return input;if(!SibiConnection.mediaPath(url.pathname))return input;url.searchParams.set('mediaTicket',media.ticket||'');return url.href}
 window.fetch=async function(input,options={}){let text=typeof input==='string'?input:input.url;if(text==='/watch/auth'){const body=JSON.parse(options.body||'{}');try{const result=await request('/api/v1/connect',{pin:body.password,name:'SibiTV webOS'},'');state={...state,token:result.token,deviceId:result.deviceId,serverId:result.serverId};media=result.media;persist();scheduleRenew();return new Response('{"ok":true}',{status:200,headers:{'Content-Type':'application/json'}})}catch(e){return new Response(JSON.stringify({error:e.message}),{status:e.status||400,headers:{'Content-Type':'application/json'}})}}
  let url;try{url=new URL(text,state.origin||location.href)}catch{return nativeFetch(input,options)}const relative=typeof text==='string'&&text.startsWith('/');if(relative&&state.origin)url=new URL(text,state.origin);if(url.origin!==state.origin)return nativeFetch(input,options);const headers=new Headers(options.headers||{});if(state.token)headers.set('Authorization','Bearer '+state.token);try{return await nativeFetch(url.href,{...options,headers,credentials:'omit'})}catch(e){if(url.pathname==='/health')recoverPhone().catch(()=>{});throw e}};
@@ -30,5 +43,5 @@ function syncTVClock(){if(!window.webOS?.service?.request)return;webOS.service.r
 function clockTime(seconds=0){if(!tvClock)return '';const total=Math.floor((tvClock.wall+performance.now()-tvClock.at)/60000+seconds/60),minutes=((total%1440)+1440)%1440;return String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0')}
 setInterval(()=>{const clock=document.querySelector('.tv-home-clock');if(clock){const value=clockTime();clock.textContent=value;clock.hidden=!value}},1000);
 syncTVClock();setInterval(syncTVClock,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncTVClock()});
-window.SibiTV={clockTime,start(callback){ready=callback;if(state.origin&&state.token)resume();else searchPhones()},mediaUrl,exit,async disconnect(){try{await request('/api/v1/disconnect',{})}catch{}clearTimeout(renewTimer);state={origin:state.origin};media={};localStorage.removeItem('sibi-progress-queue-v1');persist();searchPhones()},async changePhone(){await this.disconnect()},beacon(path,body){window.fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:true}).catch(()=>{})}};
+window.SibiTV={clockTime,start(callback){ready=callback;if(state.origin&&state.token)resume();else searchPhones()},mediaUrl,recoverMedia,exit,async disconnect(){try{await request('/api/v1/disconnect',{})}catch{}clearTimeout(renewTimer);state={origin:state.origin};media={};localStorage.removeItem('sibi-progress-queue-v1');persist();searchPhones()},async changePhone(){await this.disconnect()},beacon(path,body){window.fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:true}).catch(()=>{})}};
 })();

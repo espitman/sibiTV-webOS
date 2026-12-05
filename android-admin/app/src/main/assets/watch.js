@@ -242,7 +242,15 @@ function bindPlayer(){const video=document.querySelector('#watch-video'),frame=v
  ['playing','canplay','seeked'].forEach(event=>video.addEventListener(event,hideBuffer));video.addEventListener('waiting',()=>frame.querySelector('.player-buffer').hidden=false);video.addEventListener('timeupdate',()=>savePlayback());video.addEventListener('pause',()=>{revealPlayer();updatePauseCard();savePlayback(true)});
  video.addEventListener('ended',()=>{savePlayback(true);revealPlayer();offerNext()});
  video.addEventListener('seeking',cancelNext);video.addEventListener('loadedmetadata',applyAudioPreference);const audioTracks=video.audioTracks;audioTracks?.addEventListener('addtrack',()=>{applyAudioPreference();if(menu==='audio')renderPlayerMenu()});
- video.addEventListener('error',()=>{if(epoch!==playerEpoch)return;hideBuffer();const error=frame.querySelector('#player-error');error.hidden=false;error.innerHTML=`${icon('circle-alert')}<h2>This video could not be played</h2><p>Check the phone connection and folder access. This device may not support the file’s video or audio codec.</p>${btn('Retry playback','retry-video','',false,'refresh-cw')}${btn('Back to details','back','',true,'arrow-left')}`;enhance(error)});
+ let attemptedMediaRecovery=false;
+ video.addEventListener('error',async()=>{if(epoch!==playerEpoch)return;
+  if(window.SibiTV?.recoverMedia&&video.currentSrc&&!attemptedMediaRecovery){
+   attemptedMediaRecovery=true;
+   const recovered=await window.SibiTV.recoverMedia(video.currentSrc).catch(()=>false);
+   if(epoch!==playerEpoch)return;
+   if(recovered){retryVideo();return}
+  }
+  hideBuffer();const error=frame.querySelector('#player-error');error.hidden=false;error.innerHTML=`${icon('circle-alert')}<h2>This video could not be played</h2><p>Check the phone connection and folder access. This device may not support the file’s video or audio codec.</p>${btn('Retry playback','retry-video','',false,'refresh-cw')}${btn('Back to details','back','',true,'arrow-left')}`;enhance(error)});
  ['pointermove','pointerdown','focusin'].forEach(event=>frame.addEventListener(event,e=>{if(window.SibiTV&&e.type==='pointermove')return;revealPlayer()}));video.addEventListener('play',()=>{updatePauseCard();revealPlayer()});video.addEventListener('ended',updatePauseCard);video.play().catch(()=>{hideBuffer();revealPlayer()});revealPlayer();const selection=subtitleSerial;loadEmbeddedTracks().then(()=>{if(epoch!==playerEpoch||selection!==subtitleSerial)return;const id=window.SibiPlayback.chooseSubtitle(embeddedTracks,externalSubtitles(),playbackPrefs);if(id)setSubtitle(id,true)});
 }
 
