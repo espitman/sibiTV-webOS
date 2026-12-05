@@ -1,120 +1,50 @@
-# SibiTV برای LG webOS
+# SibiTV for LG webOS
 
-کلاینت مستقل و قابل نصب تلویزیون با همان رابط Watch گوشی: خانه، فیلم و سریال، جزئیات با بک‌دراپ، Cast و Crew، فصل/اپیزود، جست‌وجو، Continue Watching، وضعیت دیده‌شده و پلیر سفارشی. گوشی منبع کتابخانه و WebDAV باقی می‌ماند.
+SibiTV plays movies and episodes from the [Android library server](../android-admin/README.md) over your local network. The TV app includes library browsing, search, Continue Watching, episode selection, and a player designed for the remote.
 
-## نصب و اتصال
+## Build and install
 
-1. روی گوشی، [SibiTV Admin](../android-admin/README.md) را نصب و Server را روشن کنید.
-2. گوشی و تلویزیون را به یک شبکه وصل کنید.
-3. بسته را با `npm run package` بسازید و IPK خروجی را از طریق Developer Mode نصب کنید. در مثال زیر، نام دستگاه و نسخه را با مقادیر خودتان جایگزین کنید:
+Install Node.js and the webOS CLI. Enable Developer Mode on the TV and add it as a target in the CLI. From this directory, run:
 
 ```sh
-ares-install -d lg-c5 "releases/com.sibitv.watch_<version>_all.ipk"
-ares-launch -d lg-c5 com.sibitv.watch
+npm run package
 ```
 
-4. اپ ابتدا با سرویس Node اختصاصی، گوشی‌های شبکه را از طریق DNS-SD جست‌وجو می‌کند. گوشی را انتخاب و PIN چهاررقمی را وارد کنید. ورود دستی آدرس و پورت 8191 نیز باقی است. هنگام بازیابی اتصال، توکن فقط برای همان شناسهٔ ذخیره‌شدهٔ گوشی استفاده می‌شود.
-5. آدرس و توکن مستقل دستگاه ذخیره می‌شوند؛ در بازشدن‌های بعدی اتصال خودکار است. خود PIN ذخیره نمی‌شود. Change phone و Disconnect در منوی اتصال هستند. دستگاه در لیست دستگاه‌های متصل گوشی ظاهر می‌شود و از همان‌جا قابل لغو است.
-
-پایهٔ سازگاری این بسته webOS 23 به بعد است؛ تست در Simulator 25 انجام شد. مرورگرهای موتور قدیمی‌تر جداگانه تأیید نشده‌اند. [جدول رسمی موتورهای webOS](https://webostv.developer.lge.com/develop/specifications/web-api-and-web-engine)
-
-## طراحی و ریموت
-
-`npm run build` فایل‌های Watch را مستقیماً از `../android-admin/app/src/main/assets` می‌گیرد؛ فایل‌های مشترک جداگانه بازطراحی نشده‌اند. تغییرات مخصوص TV شامل آدرس‌دهی رسانه، اتصال، خروج، اندازهٔ کنترل‌ها و سازگاری viewport است. فایل‌های `dist` خروجی هستند؛ ویرایش دستی آن‌ها با ساخت بعدی از بین می‌رود. هش منبع مشترک در `validation/shared-sources.json` ثبت می‌شود.
-
-- جهت‌ها: فوکوس؛ Enter: انتخاب؛ Back: بستن منو یا بازگشت؛ در صفحهٔ اصلی پنجرهٔ خروج سفارشی نمایش داده می‌شود.
-- نوار زمان: بالا/پایین برای فوکوس و چپ/راست برای جابه‌جایی مستقیم پنج‌ثانیه‌ای.
-- صدا و اسلایدرهای ظاهر: Enter برای ورود به تنظیم؛ Back برای پایان تنظیم.
-- سلکت فصل: Enter برای بازکردن، بالا/پایین برای انتخاب و Back برای بستن.
-- زیرنویس: روشن/خاموش، انتخاب ترک، تأخیر، ظاهر؛ فونت وزیرمتن محلی است. زیرنویس خارجی و ترک‌های MKV با استخراج روی گوشی کار می‌کنند. متن، PGS/VobSub و زبان صدا بسته به پشتیبانی فایل و مرورگر؛ تغییر فونت و رنگ برای متن است.
-- شمارش معکوس قسمت بعد، لغو، حفظ زبان، تنظیم زمان، اتصال مجدد و صف پیشرفت همان منطق Watch هستند.
-
-منبع پروتکل Back: [راهنمای رسمی LG](https://webostv.developer.lge.com/develop/guides/back-button). قالب بسته: [appinfo.json](https://webostv.developer.lge.com/develop/references/appinfo-json).
-
-## اتصال بدون کوکی
-
-طبق [مستند رسمی LG](https://webostv.developer.lge.com/develop/specifications/web-api-and-web-engine)، اپ بسته‌بندی‌شدهٔ file:// از کوکی پشتیبانی نمی‌کند. این کلاینت از کوکی یا PIN در آدرس ویدئو استفاده نمی‌کند:
-
-- `POST /api/v1/connect`: PIN چهاررقمی و نام TV؛ توکن مستقل دستگاه و دسترسی کوتاه‌عمر رسانه برمی‌گرداند.
-- API و زیرنویس متنی با Bearer دستگاه درخواست می‌شوند.
-- تگ‌های تصویر/ویدئو از بلیت رسانهٔ فقط‌خواندنی با اعتبار ۱۲ ساعت استفاده می‌کنند. این بلیت به API کتابخانه، ادمین یا تغییر پیشرفت دسترسی نمی‌دهد. لغو دستگاه بلیت‌ها را هم باطل می‌کند.
-- `POST /api/v1/media-ticket`: تمدید دسترسی رسانه؛ `POST /api/v1/disconnect`: لغو توکن خود دستگاه.
-- تصاویر profile/still و fallbackهای TMDB از `/artwork/{width}/{filename}` روی گوشی سرو و تا ۶۴ مگابایت کش می‌شوند. میزبان و اندازهٔ مقصد محدود هستند؛ مسیر دلخواه یا URL دلخواه پذیرفته نمی‌شود.
-
-اگر کشف خودکار گوشی نتیجه نداد، آدرس گوشی را دستی وارد کنید. پخش، تبدیل ویدئو انجام نمی‌دهد؛ codec و container باید توسط خود تلویزیون پشتیبانی شوند.
-
-## ساخت و بررسی
+The package is written to `releases/` as `com.sibitv.watch_<version>_all.ipk`. Replace the target name and package version in the example with your own values:
 
 ```sh
-npm test
+ares-install -d my-tv "releases/com.sibitv.watch_<version>_all.ipk"
+ares-launch -d my-tv com.sibitv.watch
+```
+
+## Connect to Android
+
+1. Turn on sharing in the phone app's **Server** tab.
+2. Open SibiTV on the TV. Select the phone it discovers, or use **Enter address manually** and enter the address shown on the phone. The default port is `8191`.
+3. Enter the four-digit **Access PIN** from the phone's **Connection security** settings.
+
+The TV remembers the pairing and reconnects on later launches. The connection menu lets you change phones or disconnect. You can also revoke access from the phone.
+
+## Playback and the remote
+
+- Use the arrow keys to move focus, **Enter** to select, and **Back** to close a menu or return to the previous screen.
+- On Home, press **Up** from a carousel poster to reach that carousel's **View All** button. Pressing **Up** again moves focus to the last fully visible item in the carousel above, when available.
+- With player controls hidden, **Left** and **Right** seek ten seconds per press. On the focused seek bar, they adjust the position in five-second steps.
+- Use the subtitle menu to choose a track, adjust timing, or change its appearance. Available audio tracks and media formats depend on the TV's decoder and media APIs.
+- The player offers to resume videos with saved progress. For series, it can also offer the next available episode.
+
+The app streams the original file. Codec and container support vary by TV model, so a file that plays on the phone may require conversion before it plays on the TV.
+
+## Development
+
+```sh
 npm run build
-npm run package
+npm test
 npm run preview
 ```
 
-پیش‌نمایش مستقل روی `http://127.0.0.1:18194` اجرا می‌شود و مثل بستهٔ واقعی به یک سرور گوشی جدا وصل می‌شود. برای fixture توسعه می‌توان `SIBITV_PREVIEW_PORT=18192 node ../android-admin/tests/watch.cjs` اجرا و PIN آزمایشی 1234 وارد کرد. این داده‌ها و رسانه‌های آزمایشی داخل IPK نیستند.
+The build copies shared playback and library UI files from `android-admin/app/src/main/assets` into `dist/`. Edit those source files for shared behavior and `src/` for TV-specific behavior. The [Watch design references](../design/watch-v2/) are available in the repository.
 
-تست‌های انجام‌شده:
+The preview runs at `http://127.0.0.1:18194`. It can connect to a phone server or a development fixture. To start the fixture from this directory, run `SIBITV_PREVIEW_PORT=18192 node ../android-admin/tests/watch.cjs` and use the test PIN `1234`. Test media stays outside the installable IPK.
 
-- Node: اعتبارسنجی آدرس، محدودیت مسیر رسانه و اتصال کد مشترک.
-- اندروید واقعی در شبیه‌ساز: PIN صحیح/غلط، توکن مستقل، پخش Range بدون کوکی، محدودیت خواندن بلیت، رد هدر جعلی، cache تصویر، تمدید، لغو و CORS مبدأ null؛ تست‌های قبلی سرور هم پاس شدند.
-- Chrome: فرم چهارخانه، خطای PIN، اتصال به مبدأ جدا، اتصال مجدد بدون PIN و بارگذاری پوسترها.
-- Simulator 25: ورود با کیبورد TV، کتابخانه و تصویر، پخش H.264/AAC و زیرنویس، Back و پنجرهٔ خروج.
-
-تلویزیون فیزیکی `lg-c5` هنگام تست در دسترس نبود و روی آن نصب یا تأیید نشده است. فایل‌های مدارک در `validation` قرار دارند.
-
-## اصلاحات نسخهٔ 0.2.1
-
-- حذف بخش Versions و انتخاب فایل از جزئیات؛ پخش مستقیم فایل موجود.
-- فونت‌های بزرگ‌تر مخصوص TV؛ توضیح فیلم 22px، مشخصات 21px، منو و عوامل خواناتر.
-- فوکوس Cast و Crew با ریموت، اسکرول افقی، نام یک‌خطی با سه‌نقطه و حرکت متن بلند فقط هنگام فوکوس.
-- Back ابتدا منو یا کنترل‌های پخش را می‌بندد؛ Back بعدی به مشخصات فیلم برمی‌گردد.
-- مخفی شدن کنترل‌ها پس از 3.5 ثانیه هنگام پخش حتی با فوکوس روی کنترل؛ فوکوس نوار زمان فقط ناب را بزرگ می‌کند.
-- دکمه‌های Lower / Higher / Reset برای ارتفاع زیرنویس، با ذخیره روی دستگاه و اعمال روی متن و تصویر زیرنویس.
-- پشتیبانی wheel و mousewheel ریموت LG، با جلوگیری از دوبار اسکرول؛ اسکرول منوها مستقل است.
-
-بسته روی LG C5 نصب و اجرا شد. تست Chrome شامل فوکوس Cast، حرکت اسم بلند، حذف Versions، فونت توضیح 22px، اسکرول 400px، تغییر ارتفاع زیرنویس 12→14 درصد، Back بدون قطع ویدیو، بازگشت دوم به جزئیات و مخفی شدن کنترل‌ها حین پخش بود. کارکرد فیزیکی ویل Magic Remote باید روی تلویزیون بررسی شود.
-
-## اصلاحات نسخهٔ 0.2.2
-
-وقتی کنترل‌های پخش مخفی‌اند، هر رویداد چپ/راست 10 ثانیه عقب/جلو می‌رود؛ نگه داشتن دکمه و تکرار keydown نیز هر بار 10 ثانیه اضافه می‌کند. کنترل‌ها مخفی می‌مانند و ابتدا/انتهای ویدیو محدود شده است. نام و عنوان نقش/سمت عوامل هر دو یک‌خطی با سه‌نقطه‌اند و در فوکوس، متن بلند داخل محدودهٔ کارت حرکت می‌کند. بسته روی LG C5 نصب و اجرا شد؛ تست Node برای تکرار دکمه و تست Chrome برای جابه‌جایی زمان و مخفی ماندن کنترل‌ها انجام شد.
-
-## اصلاحات نسخهٔ 0.2.3
-
-- نشانگر جانبی عقب/جلو هنگام مخفی بودن کنترل‌ها؛ مجموع فشارهای متوالی و نگه داشتن دکمه نمایش داده می‌شود. تغییر جهت یا وقفهٔ 1.3 ثانیه، جمع را از نو شروع می‌کند. در مرز فایل مقدار واقعی جابه‌جایی نشان داده می‌شود.
-- حرکت موس در TV کنترل‌ها را ظاهر نمی‌کند؛ کلیک و ریموت فعال می‌مانند.
-- هنگام پاز، پنل سمت چپ شامل پوستر، نام، سال، امتیاز، ژانر و خلاصه؛ برای سریال فصل، قسمت و مشخصات اپیزود نمایش داده می‌شود. با ادامهٔ پخش پنل حذف می‌شود.
-- قبل از پخش فایل دارای زمان ذخیره‌شده، انتخاب Continue watching / Start from beginning؛ ادامه پیش‌فرض است و بعد از پنج ثانیه اجرا می‌شود. جابه‌جایی با ریموت شمارش را متوقف می‌کند؛ Back لغو می‌کند.
-- موقعیت زیرنویس از -20% تا 35%؛ مقدار منفی در فضای نوار سیاه پایین ویدیو نیز دیده می‌شود و تنظیم ذخیره می‌ماند.
-
-تست‌های Node: جمع نشانگر/تغییر جهت/وقفه، شمارش پنج‌ثانیه‌ای، انتخاب شروع از اول، لغو و موقعیت منفی. تست Chrome: پنل پاز و پوستر، نشانگر +20 با مخفی ماندن کنترل‌ها، پنجرهٔ ادامه از 0:05 و اجرای خودکار، اعمال -2% روی تنظیم و CSS. بسته روی LG C5 نصب و اجرا شد؛ بازبینی رفتار فیزیکی موس/ریموت با کاربر است.
-
-## اصلاحات نسخهٔ 0.2.4
-
-باکس پاز به لبهٔ چپ متصل و عمودی وسط تصویر است؛ عرض 760px، پوستر 200px، عنوان 40px و توضیحات 23px. شمارش و متن تکراری زیر دکمه‌های ادامه حذف شد؛ شمارش پنج‌ثانیه‌ای فقط داخل دکمهٔ ادامه باقی است. تست Node و Chrome تأیید شد: فاصلهٔ چپ و اختلاف مرکز عمودی هر دو صفر، یک شمارش و بدون متن اضافه.
-
-
-## کش تصاویر نسخهٔ 0.2.9
-
-عکس‌های گوشی در IndexedDB روی حافظهٔ داخلی تلویزیون ذخیره می‌شوند؛ مجموعهٔ Blobها در RAM نگهداری نمی‌شود. حداکثر تنظیم‌شده ۲۰۰ MiB است و با سهمیهٔ ذخیره‌سازی واقعی دستگاه، با ۵ MiB حاشیه، کاهش می‌یابد. روی OLED65C56LA سهمیهٔ اپ ۱۵۰ MiB و سقف مؤثر کش ۱۴۵ MiB اندازه‌گیری شد. عکس‌های قدیمی‌تر برای حفظ سقف حذف می‌شوند؛ دانلودها حداکثر چهار هم‌زمان و هر عکس حداکثر ۱۰ MiB است. نمایش و دانلود هر تصویر موقتاً از RAM استفاده می‌کند.
-
-کلید کش از مبدأ گوشی و مسیر تصویر تشکیل می‌شود؛ تغییر تیکت رسانه باعث دانلود دوباره نمی‌شود. تصاویر هنگام ورود به محدودهٔ دید بارگیری می‌شوند. URL موقت Blob پس از لود آزاد می‌شود. خروج از دکمهٔ Exit ابتدا پاک‌سازی را کامل می‌کند؛ pagehide نیز پاک‌سازی را درخواست می‌کند. پاک‌سازی اولیهٔ هر اجرای جدید، باقی‌ماندهٔ بستن اجباری یا قطع برق را حذف می‌کند؛ پاک‌سازی در لحظهٔ توقف اجباری تضمین‌شدنی نیست.
-
-اعتبارسنجی روی تلویزیون: نمایش مجدد عکس با صفر درخواست fetch؛ پس از clear تعداد رکوردهای IndexedDB صفر بود. در اجرای نهایی ۱۸ عکس، مجموع ۸۴۲۹۹۱ بایت و نمایش هر ۸ عکس صفحه تأیید شدند. آزمون IndexedDB با fake-indexeddb سقف بایت، حذف قدیمی‌ترین، رد تصویر بزرگ‌تر از سقف و پاک‌سازی را تأیید کرد؛ تست‌های استاندارد webOS نیز پاس شدند.
-
-
-## اصلاح نمایش عکس هنگام Back — 0.2.10
-
-در برگشت از جزئیات به کتابخانه، نمای قبلی تنها تا آماده‌شدن عکس‌های داخل دید (حداکثر ۱٫۲ ثانیه برای جلوگیری از گیرکردن) روی صفحه باقی می‌ماند. پس از خواندن کش دیسکی و decode تصاویر، پوشش انتقال حذف می‌شود؛ صفحه‌های قبلی یا مجموعهٔ عکس‌ها در RAM کش نمی‌شوند. اشکال خارج‌شدن عکس‌های lazy از observer بدون ورود به صف نیز رفع شد و هر تصویر فقط یک‌بار وارد صف می‌شود.
-
-روی OLED65C56LA، در ۲۴ فریم نمونه‌برداریِ برگشت به Home هیچ فریمی با عکس آماده‌نشدهٔ قابل مشاهده و هیچ درخواست fetch ثبت نشد. محدودیت و پاک‌سازی کش دیسکی نسخهٔ قبل حفظ شده‌اند.
-
-
-## اصلاح بزرگ‌شدن بک‌دراپ هنگام Back — 0.2.11
-
-transform روی والد لایهٔ انتقال، مرجع position:fixed بک‌دراپ را از viewport به اندازهٔ محتوای صفحه تغییر می‌داد. انتقال اکنون با موقعیت relative و top انجام می‌شود. روی OLED65C56LA ابعاد و مختصات بک‌دراپ قبل، بلافاصله بعد و فریم بعدی یکسان بودند (۱۸۰۶٫۲۱۸۷۵ در ۱۰۰۴، مختصات ۱۱۳٫۷۸۱۲۵ و ۷۶). تست برگشت به خانه نیز صفر فریم عکس آماده‌نشده و صفر درخواست شبکه ثبت کرد. نسخه روی تلویزیون نصب و اجرا شد.
-
-
-## فوکوس هدر تلویزیون — 0.2.13
-
-حرکت افقی هدر به ترتیب Home، Movies، Series، Continue Watching، Search و Connection انجام می‌شود و در مرزها متوقف می‌شود. با رسیدن فوکوس به هدر، اسکرول صفحه به صفر برمی‌گردد. در خانه، بالا از ردیف‌های پوستر به ردیف قبلی و از اولین ردیف به تب فعال هدر می‌رود. روی تلویزیون مسیر سریال‌ها ← فیلم‌ها ← Home، سپس راست ← Movies، چپ ← Home و راست ← Movies ← Series بررسی شد؛ همهٔ مقصدها قابل مشاهده، headerTop صفر و هنگام فوکوس هدر scrollY صفر بود.
+The TV discovers phones through DNS-SD. API calls use the device's bearer token. Media elements use a short-lived, read-only media ticket in their URLs. If the phone restarts and rejects the ticket, the player can request a new one and retry playback. Artwork is cached in IndexedDB within the device's storage quota and cleared on exit or on the next launch after a forced close.
