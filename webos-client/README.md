@@ -1,15 +1,15 @@
-# SibiTV webOS 0.2.4
+# SibiTV برای LG webOS
 
 کلاینت مستقل و قابل نصب تلویزیون با همان رابط Watch گوشی: خانه، فیلم و سریال، جزئیات با بک‌دراپ، Cast و Crew، فصل/اپیزود، جست‌وجو، Continue Watching، وضعیت دیده‌شده و پلیر سفارشی. گوشی منبع کتابخانه و WebDAV باقی می‌ماند.
 
 ## نصب و اتصال
 
-1. روی گوشی، `SibiTV-Admin-0.7.0-release.apk` یا جدیدتر را نصب و Server را روشن کنید.
+1. روی گوشی، [SibiTV Admin](../android-admin/README.md) را نصب و Server را روشن کنید.
 2. گوشی و تلویزیون را به یک شبکه وصل کنید.
-3. بستهٔ `releases/com.sibitv.watch_0.2.4_all.ipk` را از طریق Developer Mode نصب کنید:
+3. بسته را با `npm run package` بسازید و IPK خروجی را از طریق Developer Mode نصب کنید. در مثال زیر، نام دستگاه و نسخه را با مقادیر خودتان جایگزین کنید:
 
 ```sh
-ares-install -d lg-c5 releases/com.sibitv.watch_0.2.4_all.ipk
+ares-install -d lg-c5 "releases/com.sibitv.watch_<version>_all.ipk"
 ares-launch -d lg-c5 com.sibitv.watch
 ```
 
@@ -41,7 +41,7 @@ ares-launch -d lg-c5 com.sibitv.watch
 - `POST /api/v1/media-ticket`: تمدید دسترسی رسانه؛ `POST /api/v1/disconnect`: لغو توکن خود دستگاه.
 - تصاویر profile/still و fallbackهای TMDB از `/artwork/{width}/{filename}` روی گوشی سرو و تا ۶۴ مگابایت کش می‌شوند. میزبان و اندازهٔ مقصد محدود هستند؛ مسیر دلخواه یا URL دلخواه پذیرفته نمی‌شود.
 
-اپ اول IP را دستی می‌گیرد؛ کشف خودکار گوشی در شبکه در این نسخه پیاده نشده است. پخش، تبدیل ویدئو انجام نمی‌دهد؛ codec و container باید توسط خود تلویزیون پشتیبانی شوند.
+اگر کشف خودکار گوشی نتیجه نداد، آدرس گوشی را دستی وارد کنید. پخش، تبدیل ویدئو انجام نمی‌دهد؛ codec و container باید توسط خود تلویزیون پشتیبانی شوند.
 
 ## ساخت و بررسی
 
